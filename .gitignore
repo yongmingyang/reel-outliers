@@ -1,0 +1,27 @@
+# Secrets and environment files: never commit these
+.env
+.env.*
+*.env
+!.env.example
+*.pem
+*.key
+*.p12
+*.crx
+secrets.json
+credentials.json
+.claude/settings.local.json
+
+# Dependencies and build output
+node_modules/
+dist/
+build/
+*.zip
+
+# OS and editor noise
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.log
+coverage/

@@ -1,0 +1,46 @@
+{
+  "manifest_version": 3,
+  "name": "Reel Outliers",
+  "version": "0.1.0",
+  "description": "Scans an Instagram profile's reels, works out typical views, and highlights the reels that went viral.",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "action": {
+    "default_title": "Show or hide the Reel Outliers panel",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "48": "icons/icon-48.png"
+    }
+  },
+  "background": {
+    "service_worker": "src/background.js"
+  },
+  "permissions": ["storage"],
+  "content_scripts": [
+    {
+      "matches": ["https://www.instagram.com/*"],
+      "js": ["src/content/interceptor.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": ["https://www.instagram.com/*"],
+      "js": [
+        "src/lib/parse-count.js",
+        "src/lib/extract.js",
+        "src/lib/stats.js",
+        "src/lib/format.js",
+        "src/content/dom.js",
+        "src/content/scanner.js",
+        "src/content/highlight.js",
+        "src/content/panel.js",
+        "src/content/main.js"
+      ],
+      "css": ["src/content/content.css"],
+      "run_at": "document_idle"
+    }
+  ]
+}
