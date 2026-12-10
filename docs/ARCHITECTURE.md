@@ -109,6 +109,7 @@ tests/
   unit/                    node --test
   harness/                 mock Instagram reels page + zero-dep dev server
   e2e/                     drives the harness in headless Chrome over DevTools
+                           (run.js: checks; frames.js: PNG frames of the reveal and panel states)
   preview/                 static page for eyeballing panel and highlight states
 ```
 
@@ -134,6 +135,7 @@ Settings {                // RO.DEFAULT_SETTINGS, defined in lib/stats.js
   dimOthers: false
   minSample: 5            // fewer reels than this: show stats, flag nothing
   panelCollapsed: false
+  showAll: false          // x-ray: every non-outlier tile shows its multiple too
 }
 
 Row = ReelRecord & {
@@ -214,15 +216,38 @@ the original behaviour.
 
 ### `src/content/highlight.js`
 - `RO.highlight.apply(tiles: Tile[], analysis: Analysis | null, settings: Settings)` idempotent.
-  Sets `data-ro-tier="viral|notable"` on the anchor and adds a
-  `<span class="ro-badge">12.4x</span>`. Marks every tile it is given with `data-ro-tile` and sets `data-ro-dim` on
-  `<html>` when `settings.dimOthers` and there is at least one outlier, so the dim
-  rule only ever touches grid tiles. Removes its marks from tiles that are no longer outliers.
-- `RO.highlight.clear()` removes everything it added.
-- `RO.highlight.flash(code)` scrolls that tile into view and pulses it (no-op when the tile is not mounted).
+  Sets `data-ro-tier="viral|notable"` on the anchor and adds one
+  `<span class="ro-badge" data-ro-x="12.4x">` tab (the text is drawn by CSS from
+  `data-ro-x`, so the reveal's count-up only writes an attribute). Marks every
+  tile it is given with `data-ro-tile`. Sets `data-ro-dim` on `<html>` when
+  `settings.dimOthers` and there is at least one outlier, so the dim rule only
+  ever touches grid tiles. When `settings.showAll` (or while the reveal plays)
+  every other tile gets a `<span class="ro-xray" data-ro-x="0.8x">` readout and
+  `<html>` gets `data-ro-xray`. Removes its marks from tiles that no longer qualify.
+- `RO.highlight.clear()` removes everything it added and stops a running reveal.
+- `RO.highlight.flash(code)` scrolls that tile into view and blinks a frame on it (no-op when the tile is not mounted).
+- `RO.highlight.setFocus(code | null)` puts a strong temporary frame
+  (`data-ro-focus`) on one tile, used while a panel row or strip tick is hovered or focused.
+- `RO.highlight.reveal() -> { sweepStart, sweepMs, total } | null` plays the
+  reveal once (about 1.8 s): non-outliers dim (`html[data-ro-reveal]`), a fixed
+  lime `.ro-scanline` sweeps the viewport from the first visible tile down, each
+  tile it passes gets `data-ro-hit` (readouts type on, outlier frames lock on
+  and their tabs count up from 1.0x), then a short hold and release. Only tiles
+  in the viewport animate; one batch of layout reads at the start. Returns
+  `null` and does nothing when one is already playing, under
+  `prefers-reduced-motion: reduce`, or when the analysis is not sufficient.
+  Writes only attributes during the animation, so the page observer in
+  main.js is not triggered by it.
+- `RO.highlight.isRevealing() -> boolean`, `RO.highlight.TIMING` (ms constants).
 
 ### `src/content/panel.js`
-- `RO.createPanel({ onScan(target), onStop(), onSettingsChange(patch), onLocate(code) }) -> { render(viewModel), setVisible(bool), isVisible(), destroy() }`
+- `RO.createPanel({ onScan(target), onStop(), onSettingsChange(patch), onLocate(code), onFocusReel(code | null), onReplay() }) -> { render(viewModel), reveal(timing?), setVisible(bool), isVisible(), destroy() }`
+  - `onFocusReel` fires when an outlier row or strip tick is hovered or focused
+    (and with `null` when it is left); main.js forwards it to `RO.highlight.setFocus`.
+  - `onReplay` fires from the footer's `replay` control; main.js plays the reveal.
+  - `reveal(timing)` is the panel's half of the reveal: the distribution strip's
+    ticks draw in left to right and the outlier rows stamp in one by one, timed
+    by `{ sweepStart, sweepMs }` from `RO.highlight.reveal()`. No-op under reduced motion.
 
 ```
 ViewModel {
@@ -235,12 +260,29 @@ ViewModel {
 
 The panel owns CSV download and copy-to-clipboard (it has the analysis and the
 username). It lives in a shadow root so Instagram's CSS cannot reach it.
+Changing figures (typical, avg, top, scanned) roll to their new value over
+about 500 ms when they change; the distribution strip (one tick per reel on a
+log axis of multiples, 0.1x to at least 40x) is rebuilt only when the
+multiples or thresholds change.
+
+**Visual system** (shared by panel.js and content.css): `#16150F` ground,
+`#3A382F` hairlines, `#F2EDE4` text, `#736E62` muted, `#B4523A` terracotta for
+the notable tier and all ordinary emphasis (primary button, hover, focus
+rings), `#9EFF00` lime reserved as a signal for the viral tier and live state
+(viral frame, tab and numbers, the panel's top rule, the scanline, the cursor
+glyph). Hard corners, no shadows or gradients; structure from 1px hairlines.
+Type: Bricolage Grotesque 800 for the typical-views figure only, JetBrains
+Mono (falling back to the system monospace) for everything else, tabular
+figures. No remote fonts: both are used only if installed locally.
 
 ### `src/content/main.js`
 Loads settings from `chrome.storage.local`, keeps a cache of every intercepted
 `ReelRecord` by code, tracks which codes have appeared as tiles on the current
 profile, re-analyses on DOM mutations (debounced), and resets when the SPA
-navigates to another profile.
+navigates to another profile. Plays the reveal (grid and panel together) when
+a scan finishes, when the panel's `replay` is pressed, and once per profile the
+first time the analysis becomes sufficient; never while a scan is running or a
+reveal is already playing.
 
 ## Rules for the code
 

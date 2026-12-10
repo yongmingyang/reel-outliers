@@ -9,6 +9,15 @@
   const CODE_RE = /^[A-Za-z0-9_-]+$/;
   const USER_RE = /^[A-Za-z0-9._]{1,30}$/;
   const DEBOUNCE_MS = 350;
+  const ROLL_MS = 520;
+  const CURSOR = '▍'; // ▍
+
+  // Strip: log x axis from 0.1x to at least 40x.
+  const STRIP_LO = 0.1;
+  const STRIP_HI_MIN = 40;
+
+  // Matches highlight.js so the panel moves in time with the grid sweep.
+  const DEFAULT_TIMING = { sweepStart: 120, sweepMs: 860 };
 
   const LIMITS = {
     scanTarget: { min: 12, max: 600, step: 12, integer: true },
@@ -31,6 +40,10 @@
   // Setting values like 10 or 2.5 -> "10x", "2.5x".
   function fmtSetting(x) {
     return String(Math.round(Number(x) * 10) / 10) + 'x';
+  }
+
+  function fmtInt(n) {
+    return typeof n === 'number' && isFinite(n) ? String(Math.round(n)) : '0';
   }
 
   function reelUrl(code) {
@@ -80,252 +93,326 @@
     return e;
   }
 
-  const SVG_NS = 'http://www.w3.org/2000/svg';
-  function svgIcon(paths, viewBox) {
-    const svg = document.createElementNS(SVG_NS, 'svg');
-    svg.setAttribute('viewBox', viewBox || '0 0 16 16');
-    svg.setAttribute('aria-hidden', 'true');
-    svg.setAttribute('focusable', 'false');
-    for (const d of paths) {
-      const p = document.createElementNS(SVG_NS, 'path');
-      p.setAttribute('d', d);
-      svg.appendChild(p);
+  function reducedMotion() {
+    return !!(globalThis.matchMedia && globalThis.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }
+
+  // cubic-bezier(x1, y1, x2, y2) as a function of progress 0..1.
+  function bezier(x1, y1, x2, y2) {
+    const cx = 3 * x1, bx = 3 * (x2 - x1) - cx, ax = 1 - cx - bx;
+    const cy = 3 * y1, by = 3 * (y2 - y1) - cy, ay = 1 - cy - by;
+    const sx = (t) => ((ax * t + bx) * t + cx) * t;
+    const sy = (t) => ((ay * t + by) * t + cy) * t;
+    const dx = (t) => (3 * ax * t + 2 * bx) * t + cx;
+    return (x) => {
+      if (x <= 0) return 0;
+      if (x >= 1) return 1;
+      let t = x;
+      for (let i = 0; i < 6; i++) {
+        const d = dx(t);
+        if (Math.abs(d) < 1e-6) break;
+        t -= (sx(t) - x) / d;
+      }
+      return sy(Math.min(1, Math.max(0, t)));
+    };
+  }
+  // Most of the travel early, long settle: a figure that lands, not one that floats.
+  const EASE_ROLL = bezier(0.22, 1, 0.36, 1);
+
+  // A number that rolls to its new value when (and only when) it changes.
+  function makeRoller(node, fmt) {
+    let shown = null;
+    let target = null;
+    let from = 0;
+    let t0 = 0;
+    let raf = 0;
+    function frame(now) {
+      const p = Math.min(1, (now - t0) / ROLL_MS);
+      shown = from + (target - from) * EASE_ROLL(p);
+      setText(node, fmt(shown));
+      if (p < 1) raf = requestAnimationFrame(frame);
+      else {
+        raf = 0;
+        shown = target;
+        setText(node, fmt(target));
+      }
     }
-    return svg;
+    return {
+      set(value) {
+        const v = typeof value === 'number' && isFinite(value) ? value : null;
+        if (v === target && (raf || shown === v)) return;
+        if (v === null || shown === null || reducedMotion() || !node.isConnected) {
+          if (raf) cancelAnimationFrame(raf);
+          raf = 0;
+          target = v;
+          shown = v;
+          setText(node, fmt(v));
+          return;
+        }
+        from = shown;
+        target = v;
+        t0 = performance.now();
+        if (!raf) raf = requestAnimationFrame(frame);
+      },
+      stop() {
+        if (raf) cancelAnimationFrame(raf);
+        raf = 0;
+      },
+    };
   }
 
   // ---------- stylesheet ----------
 
   const CSS = `
 :host { all: initial; }
-*, *::before, *::after { box-sizing: border-box; }
+*, *::before, *::after { box-sizing: border-box; border-radius: 0; }
 [hidden] { display: none !important; }
 
 .root {
-  /* Palette. Tier colours are mirrored in content.css. */
-  --ro-surface: #18202B;
-  --ro-raised: #212B38;
-  --ro-sunken: #121821;
-  --ro-line: #2E3A4A;
-  --ro-ink: #E9EDF3;
-  --ro-muted: #93A0B2;
-  --ro-faint: #66748A;
-  --ro-viral: #FFC21A;
-  --ro-viral-ink: #141A22;
-  --ro-notable: #7FB2FF;
-  --ro-focus: #E9EDF3;
+  /* Brand palette. Lime is a signal (viral tier, live state), not an accent.
+     The grid marks in content.css use the same values. */
+  --ground: #16150F;
+  --line: #3A382F;
+  --ink: #F2EDE4;
+  --muted: #736E62;
+  --accent: #B4523A;
+  --signal: #9EFF00;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --display: "Bricolage Grotesque", "Helvetica Neue", Arial, sans-serif;
+  --sans: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
 
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  font-size: 13px;
-  line-height: 1.4;
-  color: var(--ro-ink);
+  font: 400 12px/1.4 var(--mono);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
   -webkit-font-smoothing: antialiased;
   text-align: left;
 }
 
-button, input, a { font: inherit; color: inherit; }
+button, input, a { font: inherit; color: inherit; letter-spacing: inherit; }
 button { cursor: pointer; }
 :focus { outline: none; }
-:focus-visible { outline: 2px solid var(--ro-focus); outline-offset: 2px; }
-.num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; }
-
-/* ----- shared surface ----- */
-.panel, .card, .pill {
-  background: var(--ro-surface);
-  border: 1px solid var(--ro-line);
-  box-shadow: 0 12px 32px rgba(5, 8, 12, 0.45), 0 2px 6px rgba(5, 8, 12, 0.35);
-}
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.lbl { color: var(--muted); letter-spacing: 0.06em; }
+.cur { color: var(--signal); font-weight: 400; letter-spacing: 0; }
+.blink { animation: ro-blink 1s steps(1, end) infinite; }
+@keyframes ro-blink { 50% { opacity: 0; } }
 
 /* ----- profile card ----- */
 .card {
-  width: 280px;
-  border-radius: 10px;
-  padding: 12px 14px;
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
+  width: 300px;
+  background: var(--ground);
+  border: 1px solid var(--line);
+  border-top: 3px solid var(--signal);
+  padding: 14px 16px 12px;
 }
-.card > svg { width: 16px; height: 16px; flex: none; margin-top: 2px; }
-.card p { margin: 0 0 4px; color: var(--ro-ink); overflow-wrap: anywhere; }
+.card .brand { margin-bottom: 10px; }
+.card p { margin: 0 0 6px; font: 400 13px/1.45 var(--sans); color: var(--ink); overflow-wrap: anywhere; }
 .card a {
   display: inline-flex; align-items: center; min-height: 28px;
-  color: var(--ro-viral); text-decoration: underline; text-underline-offset: 3px;
-  font-weight: 600;
+  color: var(--accent); text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px;
 }
+.card a:hover { color: var(--ink); }
 
-/* ----- collapsed pill ----- */
+/* ----- collapsed tab ----- */
 .pill {
   display: inline-flex; align-items: center; gap: 8px;
-  min-height: 34px; padding: 0 14px 0 10px;
-  border-radius: 17px;
-  font-size: 13px; font-weight: 600;
-  color: var(--ro-ink);
+  min-height: 34px; padding: 0 14px 0 12px;
+  background: var(--ground); border: 1px solid var(--line);
+  font: 400 12px/1 var(--mono); letter-spacing: 0.06em; color: var(--ink);
 }
-.pill:hover { background: var(--ro-raised); }
-.pill .dot { width: 10px; height: 10px; border-radius: 2px; background: var(--ro-viral); }
-.pill[data-zero] .dot { background: var(--ro-faint); }
+.pill:hover { border-color: var(--accent); }
+.pill[data-zero] .cur { color: var(--muted); }
 
 /* ----- full panel ----- */
-.panel {
-  width: 320px;
-  max-height: 70vh;
-  border-radius: 12px;
-  display: flex;
-  flex-direction: column;
+.panel { width: 340px; display: flex; flex-direction: column; max-height: min(88vh, 780px); }
+.rule { flex: none; height: 3px; background: var(--signal); }
+.body {
+  flex: 1 1 auto; min-height: 0;
+  display: flex; flex-direction: column;
+  background: var(--ground);
+  border: 1px solid var(--line); border-top: 0;
   overflow: hidden auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--ro-line) transparent;
+  scrollbar-width: thin; scrollbar-color: var(--line) transparent;
 }
+.sec { flex: none; border-bottom: 1px solid var(--line); }
 
-.head {
-  display: flex; align-items: center; gap: 8px;
-  padding: 8px 8px 8px 14px;
-  border-bottom: 1px solid var(--ro-line);
-  flex: none;
-}
-.brand { display: flex; align-items: center; gap: 7px; font-weight: 650; font-size: 13px; letter-spacing: 0.005em; white-space: nowrap; }
-.brand svg { width: 16px; height: 16px; flex: none; }
-.user {
-  color: var(--ro-muted); min-width: 0; flex: 1;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
+.head { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 16px; }
+.brand { display: flex; align-items: baseline; gap: 0; white-space: nowrap; min-width: 0; flex: 1; letter-spacing: 0.02em; }
+.brand .cur { margin: 0 8px 0 1px; }
+.user { color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .icon-btn {
-  flex: none; width: 30px; height: 30px; border-radius: 7px;
+  flex: none; width: 32px; height: 32px;
   display: inline-flex; align-items: center; justify-content: center;
-  background: transparent; border: 0; color: var(--ro-muted);
+  background: transparent; border: 0; color: var(--muted); font-size: 14px;
 }
-.icon-btn:hover { background: var(--ro-raised); color: var(--ro-ink); }
-.icon-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.icon-btn:hover { color: var(--accent); }
 
-/* stats: the median is the hero, the rest is a small ledger beside it */
-.stats {
-  display: grid; grid-template-columns: auto 1fr; gap: 14px;
-  padding: 14px 14px 10px;
-  flex: none;
-  margin: 0;
+/* stats: the median is the one big figure */
+.stats { padding: 14px 16px 14px; }
+.hero {
+  display: block; margin: 8px 0 14px;
+  font: 800 56px/0.86 var(--display);
+  letter-spacing: -0.03em;
+  color: var(--ink);
+  white-space: nowrap;
 }
-.hero { display: flex; flex-direction: column; justify-content: flex-end; min-width: 0; }
-.hero dd { margin: 0; font-size: 30px; line-height: 1; font-weight: 650; letter-spacing: -0.02em; }
-.hero dt { margin: 6px 0 0; color: var(--ro-muted); font-size: 12px; }
-.ledger { display: grid; grid-template-columns: 1fr auto; column-gap: 10px; row-gap: 3px; align-content: end; margin: 0; }
-.ledger dt { color: var(--ro-muted); font-size: 12px; margin: 0; white-space: nowrap; }
-.ledger dd { margin: 0; text-align: right; font-weight: 600; font-size: 13px; }
+.ledger { display: flex; gap: 22px; margin: 0; }
+.ledger > div { display: flex; gap: 7px; align-items: baseline; }
+.ledger dt { margin: 0; }
+.ledger dd { margin: 0; color: var(--ink); }
 
-.rules { padding: 0 14px 12px; margin: 0; list-style: none; flex: none; display: grid; gap: 2px; }
-.rules li { display: flex; align-items: center; gap: 7px; color: var(--ro-muted); font-size: 12px; }
-.rules b { color: var(--ro-ink); font-weight: 600; }
-.swatch { width: 8px; height: 8px; border-radius: 2px; flex: none; }
-.swatch.viral { background: var(--ro-viral); }
-.swatch.notable { background: transparent; box-shadow: inset 0 0 0 1.5px var(--ro-notable); }
+/* distribution strip */
+.strip { padding: 14px 16px 8px; }
+.plot { position: relative; height: 40px; border-bottom: 1px solid var(--line); }
+.plot .mark { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--line); }
+.plot .t {
+  position: absolute; bottom: 0; width: 1px; height: 12px;
+  background: var(--muted); opacity: 0.55;
+  transform-origin: 50% 100%;
+}
+.plot .t.notable { background: var(--accent); opacity: 1; height: 22px; }
+.plot .t.viral { background: var(--signal); opacity: 1; width: 2px; height: 36px; }
+.plot .t.hot { background: var(--ink); opacity: 1; }
+.plot .hit {
+  position: absolute; top: 0; bottom: -1px; width: 16px; margin-left: -7px;
+  padding: 0; border: 0; background: transparent; z-index: 2;
+}
+.plot .hit:focus-visible { outline-offset: 0; }
+.axis { position: relative; height: 16px; margin-top: 4px; font-size: 10px; color: var(--muted); }
+.axis span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
+.axis span.end { transform: none; right: 0; }
+.strip.drawing .t { animation: ro-tick 180ms cubic-bezier(0.05, 0.7, 0.1, 1) both; animation-delay: var(--d, 0ms); }
+@keyframes ro-tick { from { transform: scaleY(0); } to { transform: scaleY(1); } }
 
 /* scan */
-.scan { padding: 10px 14px; border-top: 1px solid var(--ro-line); flex: none; display: grid; gap: 8px; }
-.scan-row { display: flex; gap: 8px; align-items: center; }
-.target {
-  display: inline-flex; align-items: center; gap: 6px;
-  color: var(--ro-muted); font-size: 12px;
-}
+.scan { padding: 12px 16px; display: grid; gap: 8px; }
+.scan-row { display: flex; gap: 10px; align-items: center; }
+.target { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); letter-spacing: 0.06em; }
 input[type="number"] {
-  width: 64px; height: 30px; padding: 0 6px 0 8px;
-  background: var(--ro-sunken); color: var(--ro-ink);
-  border: 1px solid var(--ro-line); border-radius: 6px;
-  font-variant-numeric: tabular-nums;
+  width: 56px; height: 34px; padding: 0 8px;
+  background: var(--ground); color: var(--ink);
+  border: 1px solid var(--line);
+  font: 400 12px/1 var(--mono);
+  -moz-appearance: textfield; appearance: textfield;
 }
-input[type="number"]:hover { border-color: #3C4A5E; }
-input[type="number"]:focus-visible { outline-offset: 1px; }
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+input[type="number"]:hover { border-color: var(--muted); }
+input[type="number"]:focus-visible { outline-offset: -1px; border-color: var(--accent); }
 
 .btn {
-  min-height: 30px; padding: 0 12px; border-radius: 7px;
-  border: 1px solid var(--ro-line); background: var(--ro-raised); color: var(--ro-ink);
-  font-weight: 600; font-size: 12.5px; white-space: nowrap;
-  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 34px; padding: 0 14px;
+  border: 1px solid var(--line); background: transparent; color: var(--ink);
+  font: 400 12px/1 var(--mono); letter-spacing: 0.04em; white-space: nowrap;
+  display: inline-flex; align-items: center; justify-content: center;
 }
-.btn:hover:not(:disabled) { background: #2A3646; border-color: #3C4A5E; }
-.btn:disabled { color: var(--ro-faint); cursor: default; background: transparent; }
-.btn.primary { background: var(--ro-ink); color: var(--ro-viral-ink); border-color: var(--ro-ink); flex: 1; }
-.btn.primary:hover:not(:disabled) { background: #FFFFFF; border-color: #FFFFFF; }
+.btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.btn:disabled { color: var(--muted); cursor: default; }
+.btn.primary {
+  flex: 1; justify-content: flex-start;
+  background: var(--accent); border-color: var(--accent); color: var(--ink); font-weight: 700;
+}
+.btn.primary:hover:not(:disabled) { background: transparent; color: var(--accent); }
 
-.progress-line { display: flex; align-items: center; gap: 10px; }
-.progress-wrap { flex: 1; display: grid; gap: 5px; }
-.progress-label { display: flex; justify-content: space-between; font-size: 12px; color: var(--ro-muted); }
-.progress-label .num { color: var(--ro-ink); font-weight: 600; }
-.bar { height: 4px; border-radius: 2px; background: var(--ro-sunken); overflow: hidden; }
-.bar > i { display: block; height: 100%; width: 0; background: var(--ro-ink); transition: width 300ms ease; }
+.run { display: grid; grid-template-columns: 1fr auto; column-gap: 14px; row-gap: 9px; align-items: center; }
+.run-head { display: flex; justify-content: space-between; align-items: baseline; letter-spacing: 0.06em; }
+.run-head .lbl { color: var(--ink); }
+.track { grid-column: 1; position: relative; height: 3px; background: var(--line); }
+.track > i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--ink); transition: width 300ms cubic-bezier(0.2, 0, 0, 1); }
+.track > i::after { content: ""; position: absolute; right: -3px; top: -2px; width: 3px; height: 7px; background: var(--signal); }
+.run .btn { grid-column: 2; grid-row: 1 / span 2; }
 
-.status { margin: 0; font-size: 12px; color: var(--ro-muted); min-height: 0; }
+.status { margin: 0; color: var(--muted); letter-spacing: 0.04em; }
 .status:empty { display: none; }
+/* A scan that reached its target is already said by "scanned N" above and by
+   the reveal; keep it for screen readers only. */
+.status.quiet { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-/* outlier list */
+/* outlier list: a metrics log */
 .list {
-  flex: 1 1 auto; min-height: 104px; overflow-y: auto; overscroll-behavior: contain;
-  border-top: 1px solid var(--ro-line);
-  padding: 6px 0 8px;
-  scrollbar-width: thin; scrollbar-color: var(--ro-line) transparent;
+  flex: 1 1 auto; min-height: 96px; overflow-y: auto; overscroll-behavior: contain;
+  scrollbar-width: thin; scrollbar-color: var(--line) transparent;
+  border-bottom: 1px solid var(--line);
 }
 .group-head {
-  display: flex; align-items: baseline; gap: 6px;
-  margin: 6px 14px 4px; font-size: 12px; font-weight: 600; color: var(--ro-ink);
+  display: flex; align-items: baseline; gap: 8px;
+  padding: 12px 16px 8px; letter-spacing: 0.06em;
 }
-.group-head .num { color: var(--ro-muted); font-weight: 500; }
-.group-head.notable { color: var(--ro-muted); margin-top: 12px; }
+.group-head .n { font-weight: 700; }
+.group-head.viral .n { color: var(--signal); }
+.group-head.notable .n { color: var(--accent); }
+.group-head .rule-text { margin-left: auto; color: var(--muted); }
 ol { list-style: none; margin: 0; padding: 0; }
 
-.row { display: flex; align-items: stretch; padding: 0 6px; }
+.row { display: flex; align-items: stretch; border-top: 1px solid var(--line); }
 .locate {
-  flex: 1; min-width: 0; min-height: 44px;
-  display: grid; grid-template-columns: 16px auto 1fr; align-items: center; column-gap: 8px;
-  padding: 5px 6px; border: 0; border-radius: 7px; background: transparent; text-align: left;
+  flex: 1; min-width: 0; min-height: 46px;
+  display: grid; grid-template-columns: 64px 1fr; column-gap: 8px; row-gap: 3px; align-content: center;
+  padding: 7px 0 7px 14px; border: 0; border-left: 2px solid transparent;
+  background: transparent; text-align: left;
 }
-.locate:hover { background: var(--ro-raised); }
-.rank { color: var(--ro-faint); font-size: 12px; text-align: right; }
-.mult {
-  justify-self: start; min-width: 48px; text-align: center;
-  padding: 3px 6px; border-radius: 4px; font-weight: 700; font-size: 13px; line-height: 16px;
-}
-.row[data-tier="viral"] .mult { background: var(--ro-viral); color: var(--ro-viral-ink); }
-.row[data-tier="notable"] .mult { color: var(--ro-notable); box-shadow: inset 0 0 0 1px rgba(127,178,255,0.55); font-weight: 600; font-size: 12px; }
-.figs { min-width: 0; display: grid; gap: 1px; }
-.views { font-weight: 650; font-size: 14px; display: flex; align-items: center; gap: 6px; }
-.views small { font-weight: 400; font-size: 12px; color: var(--ro-muted); }
-.meta { font-size: 11.5px; color: var(--ro-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pin {
-  font-size: 10.5px; font-weight: 600; color: var(--ro-muted);
-  padding: 0 5px; border-radius: 3px; box-shadow: inset 0 0 0 1px var(--ro-line); line-height: 16px;
-}
-.row[data-tier="notable"] .views { font-size: 13px; font-weight: 600; color: #C9D2DE; }
+.locate:focus-visible, .open:focus-visible { outline-offset: -2px; }
+.mult { grid-row: 1 / span 2; align-self: center; font-weight: 700; font-size: 15px; line-height: 1; letter-spacing: 0; }
+.row[data-tier="viral"] .mult { color: var(--signal); }
+.row[data-tier="notable"] .mult { color: var(--accent); }
+.views { color: var(--ink); font-size: 12.5px; line-height: 1.2; white-space: nowrap; }
+.views .u { color: var(--muted); }
+.pin { color: var(--muted); margin-left: 10px; letter-spacing: 0.06em; }
+.meta { color: var(--muted); font-size: 11px; line-height: 1.2; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
 .open {
-  flex: none; width: 30px; display: inline-flex; align-items: center; justify-content: center;
-  border-radius: 7px; color: var(--ro-faint);
+  flex: none; display: inline-flex; align-items: center;
+  padding: 0 16px 0 10px; color: var(--muted); text-decoration: none; letter-spacing: 0.06em;
 }
-.open:hover { background: var(--ro-raised); color: var(--ro-ink); }
-.open svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.open:hover { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+.row:hover, .row.hot { background: rgba(180, 82, 58, 0.12); }
+.row:hover .locate, .row.hot .locate { border-left-color: var(--accent); }
+.list.stamping .row { animation: ro-stamp 260ms linear both; animation-delay: var(--d, 0ms); }
+@keyframes ro-stamp {
+  0% { clip-path: inset(0 100% 0 0); background: rgba(242, 237, 228, 0.16); }
+  35% { clip-path: inset(0 0 0 0); background: rgba(242, 237, 228, 0.16); }
+  36%, 100% { clip-path: inset(0 0 0 0); background: transparent; }
+}
 
-.empty { margin: 8px 14px; color: var(--ro-muted); font-size: 12.5px; max-width: 34ch; }
+.empty { margin: 14px 16px; color: var(--ink); font: 400 13px/1.45 var(--sans); max-width: 36ch; }
 
 /* settings */
-details { border-top: 1px solid var(--ro-line); flex: none; }
+details { flex: none; border-bottom: 1px solid var(--line); }
 summary {
   list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px;
-  min-height: 34px; padding: 0 14px; color: var(--ro-muted); font-size: 12.5px; font-weight: 600;
+  min-height: 36px; padding: 0 16px; color: var(--muted); letter-spacing: 0.06em;
 }
 summary::-webkit-details-marker { display: none; }
-summary:hover { color: var(--ro-ink); }
-summary svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.8; transition: transform 150ms ease; }
-details[open] summary svg { transform: rotate(90deg); }
-.fields { padding: 2px 14px 12px; display: grid; gap: 8px; }
-.field { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12.5px; }
-.field .ctl { display: inline-flex; align-items: center; gap: 6px; }
-.field .unit { color: var(--ro-muted); font-size: 12px; min-width: 52px; }
-.check { display: flex; align-items: center; gap: 8px; min-height: 28px; font-size: 12.5px; cursor: pointer; }
-.check input { width: 16px; height: 16px; margin: 0; accent-color: var(--ro-viral); }
+summary:hover { color: var(--ink); }
+summary .chev { display: inline-block; transition: transform 120ms cubic-bezier(0.2, 0, 0, 1); }
+details[open] summary .chev { transform: rotate(90deg); }
+.fields { padding: 2px 16px 14px; display: grid; gap: 6px; }
+.field { display: flex; align-items: center; justify-content: space-between; gap: 10px; letter-spacing: 0.04em; }
+.field .ctl { display: inline-flex; align-items: center; gap: 8px; }
+.field input[type="number"] { height: 30px; }
+.field .unit { color: var(--muted); min-width: 64px; }
+.check { display: flex; align-items: center; gap: 10px; min-height: 30px; cursor: pointer; font: 400 12.5px/1.3 var(--sans); }
+.check input {
+  -webkit-appearance: none; appearance: none; flex: none;
+  width: 16px; height: 16px; margin: 0; padding: 3px;
+  border: 1px solid var(--muted); background: transparent content-box; cursor: pointer;
+}
+.check input:checked { border-color: var(--accent); background: var(--accent) content-box; }
+.check input:focus-visible { outline-offset: 2px; }
 
 /* footer */
-.foot { display: flex; gap: 8px; padding: 10px 14px 12px; border-top: 1px solid var(--ro-line); flex: none; }
-.foot .btn { flex: 1; }
+.foot { display: flex; flex: none; padding: 0 6px; }
+.link {
+  min-height: 38px; padding: 0 10px; border: 0; background: transparent;
+  color: var(--ink); letter-spacing: 0.04em; white-space: nowrap;
+}
+.link:hover:not(:disabled) { color: var(--accent); }
+.link:disabled { color: var(--muted); cursor: default; }
+.link.replay { margin-left: auto; }
 
 @media (prefers-reduced-motion: reduce) {
-  * { transition: none !important; animation: none !important; }
+  *, *::before, *::after { transition: none !important; animation: none !important; }
 }
 `;
 
@@ -360,67 +447,82 @@ details[open] summary svg { transform: rotate(90deg); }
     const root = el('div', 'root');
     shadow.appendChild(root);
 
+    function brand(withUser) {
+      const b = el('div', 'brand');
+      b.append(el('span', null, 'reel-outliers'), el('span', 'cur', CURSOR));
+      if (withUser) b.append(withUser);
+      return b;
+    }
+
     // --- profile card ---
     const card = el('div', 'card');
     card.setAttribute('role', 'region');
     card.setAttribute('aria-label', 'Reel Outliers');
-    const cardMark = brandMark();
-    const cardBody = el('div');
     const cardText = el('p');
     const cardLink = el('a', null, 'Go to Reels');
-    cardBody.append(cardText, cardLink);
-    card.append(cardMark, cardBody);
+    card.append(brand(null), cardText, cardLink);
 
-    // --- collapsed pill ---
+    // --- collapsed tab ---
     const pill = el('button', 'pill');
     pill.type = 'button';
     pill.setAttribute('aria-label', 'Expand Reel Outliers panel');
-    const pillDot = el('span', 'dot');
-    const pillText = el('span', 'num');
-    pill.append(pillDot, pillText);
+    const pillCur = el('span', 'cur', CURSOR);
+    const pillText = el('span');
+    pill.append(pillCur, pillText);
 
     // --- full panel ---
     const panel = el('section', 'panel');
     panel.setAttribute('aria-label', 'Reel Outliers');
+    const body = el('div', 'body');
+    panel.append(el('div', 'rule'), body);
 
-    const head = el('div', 'head');
-    const brand = el('div', 'brand');
-    brand.append(brandMark(), document.createTextNode('Reel Outliers'));
-    const userEl = el('div', 'user');
-    const collapseBtn = el('button', 'icon-btn');
+    const head = el('div', 'head sec');
+    const userEl = el('span', 'user');
+    const headBrand = brand(userEl);
+    const headCur = headBrand.querySelector('.cur');
+    const collapseBtn = el('button', 'icon-btn', '–');
     collapseBtn.type = 'button';
     collapseBtn.setAttribute('aria-label', 'Collapse panel');
     collapseBtn.setAttribute('title', 'Collapse');
-    collapseBtn.appendChild(svgIcon(['M4 6.5l4 4 4-4']));
-    head.append(brand, userEl, collapseBtn);
+    head.append(headBrand, collapseBtn);
 
     // stats
-    const stats = el('dl', 'stats');
-    const hero = el('div', 'hero');
-    const typicalVal = el('dd', 'num');
-    hero.append(typicalVal, el('dt', null, 'Typical views (median)'));
-    const ledger = el('div', 'ledger');
-    const avgVal = el('dd', 'num');
-    const maxVal = el('dd', 'num');
-    const countVal = el('dd', 'num');
+    const stats = el('div', 'stats sec');
+    const heroLabel = el('span', 'lbl', 'typical reel');
+    const typicalVal = el('span', 'hero');
+    typicalVal.setAttribute('title', 'Median views of the scanned reels');
+    const ledger = el('dl', 'ledger');
+    const avgVal = el('dd');
+    const maxVal = el('dd');
+    const countVal = el('dd');
+    const ledgerItem = (label, dd, title) => {
+      const d = el('div');
+      const dt = el('dt', 'lbl', label);
+      dt.setAttribute('title', title);
+      d.append(dt, dd);
+      return d;
+    };
     ledger.append(
-      el('dt', null, 'Average'), avgVal,
-      el('dt', null, 'Top reel'), maxVal,
-      el('dt', null, 'Reels scanned'), countVal,
+      ledgerItem('avg', avgVal, 'Average (mean) views'),
+      ledgerItem('top', maxVal, 'Most viewed reel'),
+      ledgerItem('scanned', countVal, 'Reels with a view count'),
     );
-    stats.append(hero, ledger);
+    stats.append(heroLabel, typicalVal, ledger);
+    const rollTypical = makeRoller(typicalVal, fmtCount);
+    const rollAvg = makeRoller(avgVal, fmtCount);
+    const rollMax = makeRoller(maxVal, fmtCount);
+    const rollCount = makeRoller(countVal, fmtInt);
 
-    const rules = el('ul', 'rules');
-    const ruleViral = el('li');
-    const ruleNotable = el('li');
-    rules.append(ruleViral, ruleNotable);
-    const ruleViralText = el('span');
-    const ruleNotableText = el('span');
-    ruleViral.append(el('span', 'swatch viral'), ruleViralText);
-    ruleNotable.append(el('span', 'swatch notable'), ruleNotableText);
+    // distribution strip
+    const strip = el('div', 'strip sec');
+    const plot = el('div', 'plot');
+    plot.setAttribute('role', 'img');
+    const axis = el('div', 'axis');
+    axis.setAttribute('aria-hidden', 'true');
+    strip.append(plot, axis);
 
     // scan
-    const scan = el('div', 'scan');
+    const scan = el('div', 'scan sec');
     const scanIdle = el('div', 'scan-row');
     const scanBtn = el('button', 'btn primary');
     scanBtn.type = 'button';
@@ -429,21 +531,21 @@ details[open] summary svg { transform: rotate(90deg); }
     targetLabel.append(targetInput, document.createTextNode('reels'));
     scanIdle.append(scanBtn, targetLabel);
 
-    const scanRun = el('div', 'progress-line');
-    const progWrap = el('div', 'progress-wrap');
-    const progLabel = el('div', 'progress-label');
-    const progNum = el('span', 'num');
-    progLabel.append(el('span', null, 'Scanning'), progNum);
-    const bar = el('div', 'bar');
+    const scanRun = el('div', 'run');
+    const runHead = el('div', 'run-head');
+    const runLabel = el('span', 'lbl');
+    runLabel.append(document.createTextNode('scanning '), el('span', 'cur blink', CURSOR));
+    const progNum = el('span');
+    runHead.append(runLabel, progNum);
+    const bar = el('div', 'track');
     bar.setAttribute('role', 'progressbar');
     bar.setAttribute('aria-label', 'Scan progress');
     bar.setAttribute('aria-valuemin', '0');
     const barFill = el('i');
     bar.appendChild(barFill);
-    progWrap.append(progLabel, bar);
-    const stopBtn = el('button', 'btn', 'Stop');
+    const stopBtn = el('button', 'btn', 'stop');
     stopBtn.type = 'button';
-    scanRun.append(progWrap, stopBtn);
+    scanRun.append(runHead, stopBtn, bar);
 
     const status = el('p', 'status');
     status.setAttribute('aria-live', 'polite');
@@ -453,47 +555,50 @@ details[open] summary svg { transform: rotate(90deg); }
     // list
     const list = el('div', 'list');
     list.setAttribute('tabindex', '-1');
-    const viralHead = el('div', 'group-head viral');
-    const viralHeadCount = el('span', 'num');
-    viralHead.append(el('span', null, 'Viral'), viralHeadCount);
+    const groupHead = (tier) => {
+      const h = el('div', 'group-head ' + tier);
+      const n = el('span', 'n');
+      const r = el('span', 'rule-text');
+      h.append(el('span', 'lbl', tier), n, r);
+      return { h, n, r };
+    };
+    const viralHead = groupHead('viral');
     const viralList = el('ol');
     viralList.setAttribute('aria-label', 'Viral reels');
-    const notableHead = el('div', 'group-head notable');
-    const notableHeadCount = el('span', 'num');
-    notableHead.append(el('span', null, 'Notable'), notableHeadCount);
+    const notableHead = groupHead('notable');
     const notableList = el('ol');
     notableList.setAttribute('aria-label', 'Notable reels');
     const empty = el('p', 'empty');
-    list.append(empty, viralHead, viralList, notableHead, notableList);
+    list.append(empty, viralHead.h, viralList, notableHead.h, notableList);
 
     // settings
     const details = el('details');
     const summary = el('summary');
-    summary.append(svgIcon(['M6 4l4 4-4 4']), document.createTextNode('Thresholds and display'));
+    summary.append(el('span', 'chev', '>'), document.createTextNode('thresholds and display'));
     const fields = el('div', 'fields');
     const viralInput = numberInput('viralMultiple', null);
     const notableInput = numberInput('notableMultiple', null);
     const notableUnit = el('span', 'unit');
     fields.append(
-      field('Viral at', viralInput, el('span', 'unit', 'x typical')),
-      field('Notable at', notableInput, notableUnit),
+      field('viral at', viralInput, el('span', 'unit', 'x typical')),
+      field('notable at', notableInput, notableUnit),
     );
-    const dimLabel = el('label', 'check');
-    const dimInput = document.createElement('input');
-    dimInput.type = 'checkbox';
-    dimLabel.append(dimInput, document.createTextNode('Dim other reels on the grid'));
-    fields.append(dimLabel);
+    const dimInput = checkbox(fields, 'Dim other reels on the grid');
+    const allInput = checkbox(fields, 'Show every reel’s multiple');
     details.append(summary, fields);
 
     // footer
     const foot = el('div', 'foot');
-    const copyBtn = el('button', 'btn', 'Copy list');
+    const copyBtn = el('button', 'link', 'copy list');
     copyBtn.type = 'button';
-    const csvBtn = el('button', 'btn', 'Export CSV');
+    const csvBtn = el('button', 'link', 'export csv');
     csvBtn.type = 'button';
-    foot.append(copyBtn, csvBtn);
+    const replayBtn = el('button', 'link replay', 'replay');
+    replayBtn.type = 'button';
+    replayBtn.setAttribute('title', 'Replay the scan reveal on the grid');
+    foot.append(copyBtn, csvBtn, replayBtn);
 
-    panel.append(head, stats, rules, scan, list, details, foot);
+    body.append(head, stats, strip, scan, list, details, foot);
     root.append(card, pill, panel);
     document.documentElement.appendChild(host);
 
@@ -502,27 +607,15 @@ details[open] summary svg { transform: rotate(90deg); }
     let userVisible = true;
     let destroyed = false;
     const rowEls = new Map(); // code -> row parts
+    const tickEls = new Map(); // code -> tick element (outliers only)
     const timers = {};
     let copyResetTimer = null;
+    let revealTimer = null;
     let copyBusy = false;
+    let stripKey = '';
+    let hotCode = null;
 
     // ---------- builders ----------
-
-    function brandMark() {
-      const svg = document.createElementNS(SVG_NS, 'svg');
-      svg.setAttribute('viewBox', '0 0 16 16');
-      svg.setAttribute('aria-hidden', 'true');
-      svg.setAttribute('focusable', 'false');
-      const bars = [[1.5, 10, 2.5, 4.5, '#5D6B80'], [5, 8.5, 2.5, 6, '#5D6B80'], [8.5, 2, 2.5, 12.5, '#FFC21A'], [12, 9.5, 2.5, 5, '#5D6B80']];
-      for (const [x, y, w, h, fill] of bars) {
-        const r = document.createElementNS(SVG_NS, 'rect');
-        r.setAttribute('x', x); r.setAttribute('y', y);
-        r.setAttribute('width', w); r.setAttribute('height', h);
-        r.setAttribute('rx', 0.6); r.setAttribute('fill', fill);
-        svg.appendChild(r);
-      }
-      return svg;
-    }
 
     function numberInput(key, ariaLabel) {
       const lim = LIMITS[key];
@@ -553,8 +646,17 @@ details[open] summary svg { transform: rotate(90deg); }
       const row = el('label', 'field');
       const ctl = el('span', 'ctl');
       ctl.append(input, unit);
-      row.append(el('span', null, labelText), ctl);
+      row.append(el('span', 'lbl', labelText), ctl);
       return row;
+    }
+
+    function checkbox(parent, text) {
+      const label = el('label', 'check');
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      label.append(input, document.createTextNode(text));
+      parent.append(label);
+      return input;
     }
 
     // Debounced commit while typing; on change/blur also normalise the text.
@@ -582,7 +684,7 @@ details[open] summary svg { transform: rotate(90deg); }
     }
 
     function syncScanLabel() {
-      setText(scanBtn, 'Scan latest ' + currentTarget());
+      setText(scanBtn, 'scan latest ' + currentTarget());
     }
 
     function syncNotableUnit() {
@@ -605,16 +707,39 @@ details[open] summary svg { transform: rotate(90deg); }
       (collapsed ? pill : collapseBtn).focus();
     }
 
+    function toggleSetting(key, input) {
+      if (vm) vm = Object.assign({}, vm, { settings: Object.assign({}, vm.settings, { [key]: input.checked }) });
+      call('onSettingsChange', { [key]: input.checked });
+    }
+
+    // Row, strip tick and grid tile light up together.
+    function setHot(code) {
+      const next = typeof code === 'string' && rowEls.has(code) ? code : null;
+      if (next === hotCode) return;
+      if (hotCode) {
+        const r = rowEls.get(hotCode);
+        if (r) r.li.classList.remove('hot');
+        const t = tickEls.get(hotCode);
+        if (t) t.classList.remove('hot');
+      }
+      hotCode = next;
+      if (next) {
+        rowEls.get(next).li.classList.add('hot');
+        const t = tickEls.get(next);
+        if (t) t.classList.add('hot');
+      }
+      call('onFocusReel', next);
+    }
+
     // ---------- events ----------
 
     collapseBtn.addEventListener('click', () => setCollapsed(true));
     pill.addEventListener('click', () => setCollapsed(false));
     scanBtn.addEventListener('click', startScan);
     stopBtn.addEventListener('click', () => call('onStop'));
-    dimInput.addEventListener('change', () => {
-      if (vm) vm = Object.assign({}, vm, { settings: Object.assign({}, vm.settings, { dimOthers: dimInput.checked }) });
-      call('onSettingsChange', { dimOthers: dimInput.checked });
-    });
+    dimInput.addEventListener('change', () => toggleSetting('dimOthers', dimInput));
+    allInput.addEventListener('change', () => toggleSetting('showAll', allInput));
+    replayBtn.addEventListener('click', () => call('onReplay'));
 
     copyBtn.addEventListener('click', async () => {
       if (!vm || !vm.analysis || copyBusy) return;
@@ -634,9 +759,9 @@ details[open] summary svg { transform: rotate(90deg); }
       }
       copyBusy = false;
       if (destroyed) return;
-      setText(copyBtn, ok ? 'Copied' : 'Copy failed');
+      setText(copyBtn, ok ? 'copied' : 'copy failed');
       clearTimeout(copyResetTimer);
-      copyResetTimer = setTimeout(() => setText(copyBtn, 'Copy list'), 1600);
+      copyResetTimer = setTimeout(() => setText(copyBtn, 'copy list'), 1600);
     });
 
     csvBtn.addEventListener('click', () => {
@@ -662,43 +787,41 @@ details[open] summary svg { transform: rotate(90deg); }
       const locate = el('button', 'locate');
       locate.type = 'button';
       locate.setAttribute('title', 'Show on the grid');
-      const rank = el('span', 'rank num');
-      const mult = el('span', 'mult num');
-      const figs = el('span', 'figs');
-      const views = el('span', 'views num');
+      const mult = el('span', 'mult');
+      const views = el('span', 'views');
       const viewsNum = el('span');
-      const viewsUnit = el('small', null, 'views');
-      const pin = el('span', 'pin', 'Pinned');
-      views.append(viewsNum, viewsUnit, pin);
-      const meta = el('span', 'meta num');
-      figs.append(views, meta);
-      locate.append(rank, mult, figs);
+      const pin = el('span', 'pin', 'pinned');
+      views.append(viewsNum, el('span', 'u', ' views'), pin);
+      const meta = el('span', 'meta');
+      locate.append(mult, views, meta);
       locate.addEventListener('click', () => call('onLocate', code));
 
-      const open = el('a', 'open');
+      const open = el('a', 'open', 'open');
       open.target = '_blank';
       open.rel = 'noopener noreferrer';
       open.setAttribute('aria-label', 'Open reel in a new tab');
       open.setAttribute('title', 'Open reel in a new tab');
-      open.appendChild(svgIcon(['M9.5 2.5h4v4', 'M13.5 2.5L7.5 8.5', 'M12 9.5v3.5a.5.5 0 0 1-.5.5h-8.5a.5.5 0 0 1-.5-.5v-8.5a.5.5 0 0 1 .5-.5h3.5']));
       const url = reelUrl(code);
       if (url) open.href = url;
       else open.hidden = true;
 
       li.append(locate, open);
-      return { li, locate, rank, mult, viewsNum, pin, meta };
+      li.addEventListener('mouseenter', () => setHot(code));
+      li.addEventListener('mouseleave', () => { if (hotCode === code) setHot(null); });
+      li.addEventListener('focusin', () => setHot(code));
+      li.addEventListener('focusout', (e) => { if (!li.contains(e.relatedTarget) && hotCode === code) setHot(null); });
+      return { li, locate, mult, viewsNum, pin, meta };
     }
 
     function updateRow(parts, row, index) {
       setAttr(parts.li, 'data-tier', row.tier);
-      setText(parts.rank, index + 1);
       setText(parts.mult, fmtMultiple(row.multiple));
       setText(parts.viewsNum, fmtCount(row.views));
       show(parts.pin, !!row.pinned);
       const bits = [];
       if (typeof row.likes === 'number') bits.push(fmtCount(row.likes) + ' likes');
       if (typeof row.comments === 'number') bits.push(fmtCount(row.comments) + ' comments');
-      setText(parts.meta, bits.join(', '));
+      setText(parts.meta, bits.join('   '));
       show(parts.meta, bits.length > 0);
       const label = 'Show reel ' + (index + 1) + ' on the grid: ' + fmtMultiple(row.multiple) + ' typical, ' + fmtCount(row.views) + ' views' + (row.pinned ? ', pinned' : '');
       setAttr(parts.locate, 'aria-label', label);
@@ -725,6 +848,97 @@ details[open] summary svg { transform: rotate(90deg); }
       return i;
     }
 
+    // ---------- distribution strip ----------
+
+    function stripWidth() {
+      return 306; // 340 panel - 2 border - 32 padding
+    }
+
+    // Rebuilt only when the multiples or thresholds change, so a render()
+    // during loading that brings nothing new costs one string compare.
+    function drawStrip(a, s) {
+      const rows = a && Array.isArray(a.rows) ? a.rows : [];
+      const vMul = Number(s.viralMultiple) || 10;
+      const nMul = a && a.notableThreshold != null ? Number(s.notableMultiple) || 0 : 0;
+      let maxM = 0;
+      const parts = [vMul, nMul, a && a.sufficient ? 1 : 0];
+      for (const r of rows) {
+        if (!r || typeof r.multiple !== 'number' || !isFinite(r.multiple)) continue;
+        if (r.multiple > maxM) maxM = r.multiple;
+        parts.push(r.code, Math.round(r.multiple * 1000), r.tier);
+      }
+      const key = parts.join('|');
+      if (key === stripKey) return;
+      stripKey = key;
+
+      const W = stripWidth();
+      const lo = Math.log10(STRIP_LO);
+      const hi = Math.log10(Math.max(STRIP_HI_MIN, maxM * 1.15));
+      const xOf = (m) => {
+        const v = (Math.log10(Math.max(STRIP_LO, m)) - lo) / (hi - lo);
+        return Math.round(Math.min(1, Math.max(0, v)) * (W - 2));
+      };
+      const timing = DEFAULT_TIMING;
+
+      plot.textContent = '';
+      axis.textContent = '';
+      tickEls.clear();
+      const frag = document.createDocumentFragment();
+      const marks = [[1, '1x']];
+      if (nMul > 0) marks.push([nMul, fmtSetting(nMul)]);
+      marks.push([vMul, fmtSetting(vMul)]);
+      // Every threshold gets its line. Labels are placed viral first, then 1x,
+      // then notable, and one is dropped if it would sit on top of another
+      // (thresholds set close together).
+      const LABEL_GAP = 28;
+      const labelled = [];
+      const byPriority = [marks[marks.length - 1], marks[0]].concat(marks.slice(1, -1));
+      for (const [m] of marks) {
+        const line = el('i', 'mark');
+        line.style.left = xOf(m) + 'px';
+        frag.append(line);
+      }
+      for (const [m, label] of byPriority) {
+        const x = xOf(m);
+        if (labelled.some((taken) => Math.abs(taken - x) < LABEL_GAP)) continue;
+        labelled.push(x);
+        const lab = el('span', null, label);
+        lab.style.left = x + 'px';
+        axis.append(lab);
+      }
+      // Normal ticks first so the outliers paint on top.
+      const ordered = rows
+        .filter((r) => r && typeof r.multiple === 'number' && isFinite(r.multiple))
+        .sort((p, q) => (p.tier === 'normal' ? 0 : 1) - (q.tier === 'normal' ? 0 : 1));
+      for (const r of ordered) {
+        const x = xOf(r.multiple);
+        const t = el('i', 't' + (r.tier !== 'normal' ? ' ' + r.tier : ''));
+        t.style.left = (r.tier === 'viral' ? x - 1 : x) + 'px';
+        t.style.setProperty('--d', Math.round(timing.sweepStart + (x / W) * timing.sweepMs) + 'ms');
+        frag.append(t);
+        if (r.tier !== 'normal' && typeof r.code === 'string' && CODE_RE.test(r.code)) {
+          tickEls.set(r.code, t);
+          const hit = el('button', 'hit');
+          hit.type = 'button';
+          hit.style.left = x + 'px';
+          hit.setAttribute('aria-label', fmtMultiple(r.multiple) + ' typical, ' + fmtCount(r.views) + ' views. Show on the grid');
+          const code = r.code;
+          hit.addEventListener('mouseenter', () => setHot(code));
+          hit.addEventListener('mouseleave', () => { if (hotCode === code) setHot(null); });
+          hit.addEventListener('focus', () => setHot(code));
+          hit.addEventListener('blur', () => { if (hotCode === code) setHot(null); });
+          hit.addEventListener('click', () => call('onLocate', code));
+          frag.append(hit);
+        }
+      }
+      plot.append(frag);
+      if (hotCode && tickEls.has(hotCode)) tickEls.get(hotCode).classList.add('hot');
+      const n = ordered.length;
+      plot.setAttribute('aria-label', n
+        ? n + ' reels by multiple of typical views, log scale. ' + ordered.filter((r) => r.tier !== 'normal').length + ' at or above the notable or viral line.'
+        : 'No reels to plot yet');
+    }
+
     // ---------- render ----------
 
     function applyVisibility() {
@@ -745,7 +959,7 @@ details[open] summary svg { transform: rotate(90deg); }
 
       if (ctx.kind === 'profile') {
         show(card, true); show(pill, false); show(panel, false);
-        setText(cardText, 'Open the Reels tab to analyse @' + username);
+        setText(cardText, 'Open the Reels tab to analyse @' + username + '.');
         if (USER_RE.test(username)) {
           setAttr(cardLink, 'href', '/' + username + '/reels/');
           show(cardLink, true);
@@ -761,32 +975,27 @@ details[open] summary svg { transform: rotate(90deg); }
       const viralRows = outliers.filter((r) => r && r.tier === 'viral');
       const notableRows = outliers.filter((r) => r && r.tier === 'notable');
 
-      // collapsed pill
+      // collapsed tab
       const collapsed = !!s.panelCollapsed;
       show(pill, collapsed);
       show(panel, !collapsed);
-      if (sc.running) setText(pillText, 'Scanning ' + sc.count + ' / ' + sc.target);
+      if (sc.running) setText(pillText, 'scanning ' + sc.count + ' / ' + sc.target);
       else setText(pillText, viralRows.length + ' viral');
-      setAttr(pill, 'data-zero', viralRows.length === 0);
+      setAttr(pill, 'data-zero', !sc.running && viralRows.length === 0);
+      pillCur.classList.toggle('blink', !!sc.running);
       if (collapsed) return; // the rest is patched on expand (render is called again)
 
       // header
       setText(userEl, username ? '@' + username : '');
+      headCur.classList.toggle('blink', !!sc.running);
 
       // stats
-      setText(typicalVal, fmtCount(a ? a.median : null));
-      setText(avgVal, fmtCount(a ? a.mean : null));
-      setText(maxVal, fmtCount(a ? a.max : null));
-      setText(countVal, a ? a.count : 0);
+      rollTypical.set(a ? a.median : null);
+      rollAvg.set(a ? a.mean : null);
+      rollMax.set(a ? a.max : null);
+      rollCount.set(a ? a.count : 0);
 
-      const vMul = fmtSetting(s.viralMultiple);
-      const haveMedian = !!(a && typeof a.median === 'number' && a.median > 0);
-      setRule(ruleViralText, 'Viral', vMul + ' typical', haveMedian && a.viralThreshold != null ? fmtCount(a.viralThreshold) + '+ views' : null);
-      const notableOn = Number(s.notableMultiple) > 0;
-      show(ruleNotable, notableOn);
-      if (notableOn) {
-        setRule(ruleNotableText, 'Notable', fmtSetting(s.notableMultiple) + ' typical', haveMedian && a.notableThreshold != null ? fmtCount(a.notableThreshold) + '+ views' : null);
-      }
+      drawStrip(a, s);
 
       // scan control
       show(scanIdle, !sc.running);
@@ -807,15 +1016,17 @@ details[open] summary svg { transform: rotate(90deg); }
       }
       let statusText = '';
       if (!sc.running) {
-        if (sc.lastReason === 'target') statusText = 'Scanned ' + sc.count + ' reels';
-        else if (sc.lastReason === 'end') statusText = 'Reached the end of the profile: ' + sc.count + ' reels';
-        else if (sc.lastReason === 'stopped') statusText = 'Stopped at ' + sc.count + ' reels';
+        if (sc.lastReason === 'target') statusText = 'scanned ' + sc.count + ' reels';
+        else if (sc.lastReason === 'end') statusText = 'reached the end of the profile: ' + sc.count + ' reels';
+        else if (sc.lastReason === 'stopped') statusText = 'stopped at ' + sc.count + ' reels';
       }
       setText(status, statusText);
+      status.classList.toggle('quiet', !sc.running && sc.lastReason === 'target');
 
       // list
+      const vMul = fmtSetting(s.viralMultiple);
       let emptyText = '';
-      if (!a) emptyText = 'Reading view counts from this page…';
+      if (!a) emptyText = 'Reading view counts from this page.';
       else if (!a.sufficient) emptyText = 'Need at least ' + (s.minSample || 5) + ' reels to judge. Scroll or scan to load more.';
       else if (!outliers.length) emptyText = 'No reel is ' + vMul + ' above typical here. Scan further back or lower the threshold.';
       setText(empty, emptyText);
@@ -826,16 +1037,19 @@ details[open] summary svg { transform: rotate(90deg); }
       const nN = reconcile(notableList, notableRows, nV, seen);
       for (const code of Array.from(rowEls.keys())) {
         if (!seen.has(code)) {
+          if (hotCode === code) setHot(null);
           rowEls.get(code).li.remove();
           rowEls.delete(code);
         }
       }
-      show(viralHead, nV > 0);
+      show(viralHead.h, nV > 0);
       show(viralList, nV > 0);
-      setText(viralHeadCount, nV);
-      show(notableHead, nN > 0);
+      setText(viralHead.n, nV);
+      setText(viralHead.r, a && a.viralThreshold != null ? fmtCount(a.viralThreshold) + '+ views' : '');
+      show(notableHead.h, nN > 0);
       show(notableList, nN > 0);
-      setText(notableHeadCount, nN);
+      setText(notableHead.n, nN);
+      setText(notableHead.r, a && a.notableThreshold != null ? fmtCount(a.notableThreshold) + '+ views' : '');
 
       // settings (never overwrite what the user is editing)
       for (const [key, input] of [['viralMultiple', viralInput], ['notableMultiple', notableInput]]) {
@@ -846,26 +1060,36 @@ details[open] summary svg { transform: rotate(90deg); }
       }
       syncNotableUnit();
       if (shadow.activeElement !== dimInput && dimInput.checked !== !!s.dimOthers) dimInput.checked = !!s.dimOthers;
+      if (shadow.activeElement !== allInput && allInput.checked !== !!s.showAll) allInput.checked = !!s.showAll;
 
       // footer
       const canExport = !!(a && Array.isArray(a.rows) && a.rows.length);
       copyBtn.disabled = !canExport || typeof RO.toClipboardText !== 'function';
       csvBtn.disabled = !canExport || typeof RO.toCsv !== 'function';
+      replayBtn.disabled = !(a && a.sufficient) || !!sc.running;
     }
 
-    // "<b>Viral</b> = 10x typical, 4.1M+ views" built without innerHTML.
-    function setRule(span, name, rule, threshold) {
-      const text = rule + (threshold ? ', ' + threshold : '');
-      let b = span.firstChild;
-      if (!b || b.nodeName !== 'B') {
-        span.textContent = '';
-        b = el('b', null, name);
-        span.append(b, document.createTextNode(''));
-      }
-      setText(b, name);
-      const tail = b.nextSibling;
-      const t = ' = ' + text;
-      if (tail.nodeValue !== t) tail.nodeValue = t;
+    // The panel's half of the reveal: strip ticks draw in left to right and
+    // the outlier rows stamp in one by one, in time with the grid sweep.
+    function reveal(timing) {
+      if (destroyed || reducedMotion() || panel.hidden || !host.isConnected) return;
+      const t = Object.assign({}, DEFAULT_TIMING, timing || {});
+      const rows = [];
+      for (const li of viralList.children) rows.push(li);
+      for (const li of notableList.children) rows.push(li);
+      rows.forEach((li, i) => {
+        li.style.setProperty('--d', Math.round(t.sweepStart + ((i + 1) / (rows.length + 1)) * t.sweepMs) + 'ms');
+      });
+      strip.classList.remove('drawing');
+      list.classList.remove('stamping');
+      void strip.offsetWidth; // restart the animations
+      strip.classList.add('drawing');
+      list.classList.add('stamping');
+      clearTimeout(revealTimer);
+      revealTimer = setTimeout(() => {
+        strip.classList.remove('drawing');
+        list.classList.remove('stamping');
+      }, t.sweepStart + t.sweepMs + 400);
     }
 
     function setVisible(on) {
@@ -881,11 +1105,14 @@ details[open] summary svg { transform: rotate(90deg); }
       destroyed = true;
       for (const k of Object.keys(timers)) clearTimeout(timers[k]);
       clearTimeout(copyResetTimer);
+      clearTimeout(revealTimer);
+      for (const r of [rollTypical, rollAvg, rollMax, rollCount]) r.stop();
       rowEls.clear();
+      tickEls.clear();
       host.remove();
     }
 
-    return { render, setVisible, isVisible, destroy };
+    return { render, reveal, setVisible, isVisible, destroy };
   }
 
   RO.createPanel = createPanel;

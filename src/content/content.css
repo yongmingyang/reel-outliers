@@ -4,129 +4,229 @@
  * classes this extension adds (data-ro-*, .ro-*). Nothing here styles
  * Instagram's own elements unless we have marked them.
  *
- * Tier colours mirror the panel stylesheet in panel.js:
- *   viral   #FFC21A  (signal yellow)
- *   notable #7FB2FF  (cool blue)
+ * Palette (mirrors the panel stylesheet in panel.js):
+ *   #16150F ground   #F2EDE4 text   #3A382F hairline   #736E62 muted
+ *   #B4523A terracotta: the notable tier and ordinary emphasis
+ *   #9EFF00 lime: a signal, only for the viral tier and the live scanline
+ * Hard corners, no shadows. The 1px #16150F keylines are outlines that keep
+ * the marks legible over bright thumbnails.
  */
 
 /* The anchor is position: static on Instagram. Its overlay children sit
    inside its own box, so making it the containing block is layout-neutral. */
+a[data-ro-tile],
 a[data-ro-tier],
 a.ro-flash {
   position: relative !important;
 }
 
-/* Ring: drawn on a pseudo-element with an inset shadow, so the tile never
-   shifts by a pixel. */
+/* ---------- frames ---------- */
+
+/* Drawn on a pseudo-element, so the tile never shifts by a pixel. */
 a[data-ro-tier]::after {
   content: "" !important;
   position: absolute !important;
   inset: 0 !important;
   z-index: 2 !important;
   pointer-events: none !important;
-  border-radius: inherit !important;
+  box-sizing: border-box !important;
+  border-radius: 0 !important;
 }
 
 a[data-ro-tier="viral"]::after {
-  /* Yellow ring with a thin dark keyline inside it, so it reads on bright and
-     dark thumbnails alike. */
-  box-shadow:
-    inset 0 0 0 4px #FFC21A,
-    inset 0 0 0 5px rgba(12, 16, 22, 0.55) !important;
+  border: 4px solid #9EFF00 !important;
+  outline: 1px solid #16150F !important;
+  outline-offset: -5px !important;
 }
 
 a[data-ro-tier="notable"]::after {
-  box-shadow:
-    inset 0 0 0 2px rgba(127, 178, 255, 0.95),
-    inset 0 0 0 3px rgba(12, 16, 22, 0.35) !important;
+  border: 2px solid #B4523A !important;
+  outline: 1px solid #16150F !important;
+  outline-offset: -3px !important;
 }
 
-/* Badge: top-left (Instagram uses top-right for pinned / multi icons and
-   bottom-left for the view count). Never intercepts clicks. */
-a[data-ro-tier] > .ro-badge {
+/* ---------- tabs ---------- */
+
+/* Flush in the top-left corner, attached to the frame. Instagram uses
+   top-right for pinned / multi icons and bottom-left for the view count.
+   The text is drawn from data-ro-x so the count-up never touches the DOM tree. */
+a[data-ro-tier] > .ro-badge,
+a[data-ro-tile] > .ro-xray {
   all: initial !important;
   position: absolute !important;
-  top: 10px !important;
-  left: 10px !important;
-  z-index: 3 !important;
+  top: 0 !important;
+  left: 0 !important;
+  z-index: 5 !important;
   pointer-events: none !important;
   box-sizing: border-box !important;
-  display: inline-block !important;
-  padding: 3px 7px 3px !important;
-  border-radius: 4px !important;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif !important;
-  font-size: 13px !important;
-  line-height: 16px !important;
-  font-weight: 700 !important;
-  letter-spacing: 0.01em !important;
+  display: block !important;
+  font-family: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace !important;
   font-variant-numeric: tabular-nums !important;
+  line-height: 1 !important;
   white-space: nowrap !important;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45) !important;
+  -webkit-font-smoothing: antialiased !important;
+}
+
+a[data-ro-tier] > .ro-badge::before,
+a[data-ro-tile] > .ro-xray::before {
+  content: attr(data-ro-x) !important;
 }
 
 a[data-ro-tier] > .ro-badge[data-ro-tier="viral"] {
-  background: #FFC21A !important;
-  color: #141A22 !important;
-  box-shadow: 0 0 0 1px rgba(12, 16, 22, 0.5), 0 1px 4px rgba(0, 0, 0, 0.45) !important;
-  font-size: 15px !important;
-  line-height: 18px !important;
-  padding: 4px 8px !important;
+  background: #9EFF00 !important;
+  color: #16150F !important;
+  font-size: 21px !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.02em !important;
+  padding: 8px 10px 7px 9px !important;
+  border-right: 1px solid #16150F !important;
+  border-bottom: 1px solid #16150F !important;
 }
 
 a[data-ro-tier] > .ro-badge[data-ro-tier="notable"] {
-  background: rgba(18, 24, 33, 0.86) !important;
-  color: #CFE0FF !important;
-  box-shadow:
-    inset 0 0 0 1px rgba(127, 178, 255, 0.9),
-    0 1px 3px rgba(0, 0, 0, 0.4) !important;
+  background: #B4523A !important;
+  color: #F2EDE4 !important;
+  font-size: 13px !important;
+  font-weight: 700 !important;
+  padding: 6px 7px 5px 6px !important;
+  border-right: 1px solid #16150F !important;
+  border-bottom: 1px solid #16150F !important;
 }
 
-/* Dim everything that is not an outlier while "Dim other reels" is on. */
-html[data-ro-dim] a[data-ro-tile]:not([data-ro-tier]) {
-  opacity: 0.32 !important;
-  filter: grayscale(0.7) !important;
-  transition: opacity 160ms ease, filter 160ms ease !important;
+/* X-ray readout on every other tile: hidden unless showAll is on or the
+   reveal sweep has passed the tile. */
+a[data-ro-tile] > .ro-xray {
+  display: none !important;
+  background: rgba(22, 21, 15, 0.88) !important;
+  color: #F2EDE4 !important;
+  font-size: 13px !important;
+  font-weight: 400 !important;
+  letter-spacing: 0.02em !important;
+  padding: 6px 7px 5px 6px !important;
 }
 
-html[data-ro-dim] a[data-ro-tile]:not([data-ro-tier]):hover,
-html[data-ro-dim] a[data-ro-tile]:not([data-ro-tier]):focus-visible {
-  opacity: 1 !important;
+html[data-ro-xray] a[data-ro-tile]:not([data-ro-tier]) > .ro-xray,
+html[data-ro-reveal] a[data-ro-tile][data-ro-hit]:not([data-ro-tier]) > .ro-xray {
+  display: block !important;
+}
+
+html[data-ro-reveal] a[data-ro-tile]:not([data-ro-hit]) > .ro-xray {
+  display: none !important;
+}
+
+/* ---------- dim ---------- */
+
+/* Dimming filters the tile's own children, never the anchor, so our readouts
+   stay crisp on top of a darkened thumbnail. */
+a[data-ro-tile] > :not(.ro-xray):not(.ro-badge) {
+  transition: filter 160ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+html[data-ro-dim] a[data-ro-tile]:not([data-ro-tier]) > :not(.ro-xray),
+html[data-ro-reveal] a[data-ro-tile]:not([data-ro-tier]) > :not(.ro-xray) {
+  filter: grayscale(1) brightness(0.42) !important;
+}
+
+html[data-ro-reveal] a[data-ro-tile]:not([data-ro-tier]) > :not(.ro-xray) {
+  transition-duration: 120ms !important;
+}
+
+html[data-ro-dim]:not([data-ro-reveal]) a[data-ro-tile]:not([data-ro-tier]):hover > *,
+html[data-ro-dim]:not([data-ro-reveal]) a[data-ro-tile]:not([data-ro-tier]):focus-visible > *,
+html[data-ro-dim] a[data-ro-tile][data-ro-focus] > * {
   filter: none !important;
 }
 
-/* Locate pulse: a white ring that swells and fades twice. */
+/* ---------- the reveal ---------- */
+
+/* Outliers in view wait, unmarked, until the sweep reaches them. */
+a[data-ro-wait]::after,
+a[data-ro-wait] > .ro-badge {
+  visibility: hidden !important;
+}
+
+/* Lock on: the frame closes in from oversized, hard and fast. */
+html[data-ro-reveal] a[data-ro-tier][data-ro-hit]::after {
+  animation: ro-lock 220ms cubic-bezier(0.05, 0.7, 0.1, 1) both !important;
+}
+
+html[data-ro-reveal] a[data-ro-tier][data-ro-hit] > .ro-badge {
+  animation: ro-wipe 140ms cubic-bezier(0.2, 0, 0, 1) both !important;
+}
+
+/* Readouts type on in four steps as the line passes. */
+html[data-ro-reveal] a[data-ro-tile][data-ro-hit]:not([data-ro-tier]) > .ro-xray {
+  animation: ro-wipe 120ms steps(4, end) both !important;
+}
+
+@keyframes ro-lock {
+  0% { transform: scale(1.14); opacity: 0; }
+  1% { opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes ro-wipe {
+  from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0 0 0 0); }
+}
+
+/* The scanline: fixed, never intercepts input, removed when the sweep ends. */
+.ro-scanline {
+  all: initial !important;
+  position: fixed !important;
+  left: 0 !important;
+  top: 0 !important;
+  width: 100% !important;
+  height: 2px !important;
+  background: #9EFF00 !important;
+  z-index: 2147482000 !important;
+  pointer-events: none !important;
+  will-change: transform !important;
+}
+
+/* ---------- focus and locate ---------- */
+
+/* Hovering a row in the panel frames its tile in off-white, inside the tier
+   frame so the tier colour stays visible, under the tab. */
+a[data-ro-focus]::before,
 a.ro-flash::before {
   content: "" !important;
   position: absolute !important;
   inset: 0 !important;
   z-index: 4 !important;
   pointer-events: none !important;
-  animation: ro-pulse 700ms ease-out 2 !important;
-  box-shadow: inset 0 0 0 4px rgba(255, 255, 255, 0) !important;
+  box-sizing: border-box !important;
+  border: 5px solid #F2EDE4 !important;
+  outline: 1px solid #16150F !important;
+  outline-offset: -6px !important;
 }
 
-@keyframes ro-pulse {
-  0% {
-    box-shadow: inset 0 0 0 0 rgba(255, 255, 255, 0.95), inset 0 0 0 0 rgba(255, 194, 26, 0.35);
-    background: rgba(255, 194, 26, 0.28);
-  }
-  60% {
-    box-shadow: inset 0 0 0 10px rgba(255, 255, 255, 0.55), inset 0 0 0 40px rgba(255, 194, 26, 0.12);
-    background: rgba(255, 194, 26, 0.08);
-  }
-  100% {
-    box-shadow: inset 0 0 0 14px rgba(255, 255, 255, 0), inset 0 0 0 60px rgba(255, 194, 26, 0);
-    background: rgba(255, 194, 26, 0);
-  }
+a[data-ro-tier="viral"][data-ro-focus]::before,
+a[data-ro-tier="viral"].ro-flash::before {
+  inset: 5px !important;
+}
+
+a[data-ro-tier="notable"][data-ro-focus]::before,
+a[data-ro-tier="notable"].ro-flash::before {
+  inset: 3px !important;
+}
+
+/* Locate: the same frame blinks twice, then holds. */
+a.ro-flash::before {
+  animation: ro-blink 300ms steps(1, end) 4 !important;
+}
+
+@keyframes ro-blink {
+  50% { opacity: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  a.ro-flash::before {
+  a.ro-flash::before,
+  html[data-ro-reveal] a[data-ro-tile] > *,
+  html[data-ro-reveal] a[data-ro-tier]::after {
     animation: none !important;
-    box-shadow: inset 0 0 0 6px rgba(255, 255, 255, 0.9) !important;
-    background: rgba(255, 194, 26, 0.18) !important;
   }
-  html[data-ro-dim] a[data-ro-tile]:not([data-ro-tier]) {
+  a[data-ro-tile] > :not(.ro-xray):not(.ro-badge) {
     transition: none !important;
   }
 }

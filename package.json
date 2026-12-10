@@ -6,6 +6,7 @@
   "scripts": {
     "test": "node --test \"tests/unit/*.test.js\"",
     "e2e": "node tests/e2e/run.js",
-    "harness": "node tests/harness/server.js"
+    "harness": "node tests/harness/server.js",
+    "frames": "node tests/e2e/frames.js"
   }
 }

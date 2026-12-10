@@ -1,8 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
-  <!-- Reel Outliers: four bars, one spike in the viral accent, on a slate tile. -->
-  <rect x="0" y="0" width="128" height="128" rx="26" fill="#18202B"/>
-  <rect x="14" y="76" width="20" height="36" rx="4" fill="#5D6B80"/>
-  <rect x="40" y="66" width="20" height="46" rx="4" fill="#5D6B80"/>
-  <rect x="66" y="16" width="22" height="96" rx="4" fill="#FFC21A"/>
-  <rect x="94" y="72" width="20" height="40" rx="4" fill="#5D6B80"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" shape-rendering="crispEdges">
+  <!-- Reel Outliers: a distribution strip. The pack of reels as short ticks,
+       one tall lime tick far out on the right: the outlier. -->
+  <rect x="0" y="0" width="128" height="128" fill="#16150F"/>
+  <rect x="16" y="78" width="8" height="30" fill="#736E62"/>
+  <rect x="30" y="66" width="8" height="42" fill="#F2EDE4"/>
+  <rect x="44" y="72" width="8" height="36" fill="#F2EDE4"/>
+  <rect x="58" y="82" width="8" height="26" fill="#736E62"/>
+  <rect x="92" y="16" width="16" height="92" fill="#9EFF00"/>
 </svg>

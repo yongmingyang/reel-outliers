@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { DEFAULT_SETTINGS, mean, median, analyze } = require('../../src/lib/stats.js');
+const { DEFAULT_SETTINGS, normalizeSettings, mean, median, analyze } = require('../../src/lib/stats.js');
 
 const reel = (code, views, extra) => ({
   code, views, likes: null, comments: null, pinned: false, ownerId: null, exact: true, ...extra,
@@ -14,7 +14,7 @@ test('attaches to globalThis.ReelOutliers', () => {
 
 test('DEFAULT_SETTINGS matches the contract and is frozen', () => {
   assert.deepEqual({ ...DEFAULT_SETTINGS }, {
-    viralMultiple: 10, notableMultiple: 3, scanTarget: 60, dimOthers: false, minSample: 5, panelCollapsed: false,
+    viralMultiple: 10, notableMultiple: 3, scanTarget: 60, dimOthers: false, minSample: 5, panelCollapsed: false, showAll: false,
   });
   assert.ok(Object.isFrozen(DEFAULT_SETTINGS));
 });
@@ -172,4 +172,11 @@ test('even-count median between two middle values feeds thresholds', () => {
   assert.equal(a.viralThreshold, 350);
   assert.equal(a.notableThreshold, 105);
   assert.deepEqual(a.outliers.map((r) => [r.code, r.tier]), [['FFFFF', 'notable']]);
+});
+
+test('normalizeSettings keeps a boolean showAll and defaults anything else to false', () => {
+  assert.equal(normalizeSettings({ showAll: true }).showAll, true);
+  assert.equal(normalizeSettings({ showAll: 'yes' }).showAll, false);
+  assert.equal(normalizeSettings(null).showAll, false);
+  assert.deepEqual(normalizeSettings({}), { ...DEFAULT_SETTINGS });
 });

@@ -189,7 +189,7 @@ async function run() {
     check('first page of tiles is read, each with a view count', probe.tiles.length >= 12 && probe.tiles.every((t) => Number.isFinite(t.views)), probe.tiles.length);
     check(`flagged tiles match ground truth (${cmp.flagged} expected)`, cmp.wrong.length === 0 && cmp.flagged > 0, cmp.wrong);
     check('decoy reel links in nav/header are left alone', probe.strayMarks === 0);
-    check('panel is shown with typical and average views', probe.panelShown && /Typical/i.test(probe.panelText) && /Average/i.test(probe.panelText), probe.panelText.slice(0, 200));
+    check('panel is shown with typical and average views', probe.panelShown && /typical reel/i.test(probe.panelText) && /\bavg\b/i.test(probe.panelText), probe.panelText.slice(0, 200));
     check('panel lists exactly the flagged reels', probe.listRows === cmp.flagged, { rows: probe.listRows, want: cmp.flagged });
     await page.screenshot('1-first-page');
 
@@ -197,8 +197,8 @@ async function run() {
     await page.evaluate(`${PANEL}.querySelector('button.btn.primary').click()`);
     await sleep(400);
     const during = await page.evaluate(PROBE);
-    check('scan shows progress and a Stop button', /Stop/.test(during.panelText) && /\/\s*60/.test(during.panelText), during.panelText.slice(0, 200));
-    await page.waitFor(`/Scanned \\d+|Reached the end|Stopped at/.test([...${PANEL}.children].filter(e => e.tagName !== 'STYLE').map(e => e.innerText).join(' '))`, 45000, 'scan to finish');
+    check('scan shows progress and a Stop button', /\bstop\b/i.test(during.panelText) && /\/\s*60/.test(during.panelText), during.panelText.slice(0, 200));
+    await page.waitFor(`/scanned \\d+ reels|reached the end|stopped at/i.test([...${PANEL}.children].filter(e => e.tagName !== 'STYLE').map(e => e.innerText).join(' '))`, 45000, 'scan to finish');
     await sleep(500);
     probe = await page.evaluate(PROBE);
     cmp = compareTiers(probe, truth.reels);

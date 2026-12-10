@@ -9,6 +9,7 @@
     dimOthers: false,
     minSample: 5, // fewer reels than this: show stats, flag nothing
     panelCollapsed: false,
+    showAll: false, // x-ray: show every reel's multiple on the grid
   });
 
   const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -24,6 +25,7 @@
       dimOthers: pick('dimOthers', (v) => typeof v === 'boolean'),
       minSample: pick('minSample', (v) => isNum(v) && v >= 0),
       panelCollapsed: pick('panelCollapsed', (v) => typeof v === 'boolean'),
+      showAll: pick('showAll', (v) => typeof v === 'boolean'),
     };
   }
 

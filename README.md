@@ -4,14 +4,21 @@ A Chrome extension for studying what works on Instagram. Open any profile's
 Reels tab and it works out what a typical reel gets, then highlights the ones
 that clearly broke out.
 
+![Reel Outliers on the mock harness profile after a scan: two viral reels framed in lime with their multiples, the panel showing typical views, the distribution strip and the ranked list](docs/screenshot.png)
+
 - **Typical and average views** for the reels it has scanned (median and mean).
-- **Viral reels ringed on the grid** with a badge like `12.4x`, meaning 12.4
+- **Viral reels framed on the grid** with a tab like `12.4x`, meaning 12.4
   times that profile's typical reel. The default bar is 10x; a quieter
   "notable" tier starts at 3x.
-- **A ranked list** of the outliers in a small panel: click a row to jump to
-  the tile, open it in a new tab, copy the list, or export everything as CSV.
+- **A distribution strip**: one tick per reel on a log scale of multiples, so
+  the pack sits around 1x and the outliers stand out far to the right.
+- **A ranked list** of the outliers in a small panel: hover a row to frame its
+  tile, click to jump to it, open it in a new tab, copy the list, or export
+  everything as CSV.
 - **Scan** auto-scrolls to load the latest N reels (60 by default), then puts
-  you back where you were.
+  you back where you were and plays the reveal: a scanline sweeps the grid
+  and locks onto each outlier. **Replay** in the panel plays it again.
+- **X-ray** (optional): show every reel's multiple on the grid, not only the outliers'.
 
 It measures against the **median**, not the plain average, because one viral
 reel drags an average up and hides the others.
@@ -37,7 +44,9 @@ the reload arrow on the extension's card and refresh the Instagram tab.
 | Viral | Views at or above *viral multiple* x typical. Default 10x. |
 | Notable | Views at or above *notable multiple* x typical. Default 3x, 0 turns it off. |
 | Scan latest N | Scrolls the Reels tab for you until N reels are loaded. |
-| Dim other reels | Fades everything that is not an outlier. |
+| Dim other reels | Darkens everything that is not an outlier. |
+| Show every reel's multiple | X-ray: a small readout like `0.8x` on every other tile. |
+| Replay | Plays the reveal again (handy when screen-recording). |
 
 It needs at least 5 reels before it flags anything. Thresholds and the scan
 size are in the panel's settings and are remembered.
@@ -64,6 +73,7 @@ Instagram changes its markup often. If counts stop appearing, the readers in
 npm test          # unit tests for the pure logic (Node's built-in runner, no install)
 npm run e2e       # runs the real scripts against the mock page in headless Chrome
 npm run harness   # mock Instagram Reels tab at http://localhost:8787/natgeo/reels/
+FRAMES_DIR=/tmp/frames npm run frames   # PNG burst of the reveal plus every panel state
 ```
 
 The harness serves a fake profile with planted outliers and loads the real

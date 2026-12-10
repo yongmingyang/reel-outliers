@@ -37,7 +37,8 @@
   const recordCache = new Map();
   // Reels that have appeared as tiles on the current profile's Reels tab. Instagram
   // unmounts rows far from the viewport, so this remembers them after they scroll away.
-  let profile = { username: null, seen: new Map() };
+  // `revealed`: the reveal has played once for this profile.
+  let profile = { username: null, seen: new Map(), revealed: false };
 
   // ---------- settings ----------
 
@@ -52,6 +53,7 @@
     out.minSample = Math.round(out.minSample);
     if (typeof raw.dimOthers === 'boolean') out.dimOthers = raw.dimOthers;
     if (typeof raw.panelCollapsed === 'boolean') out.panelCollapsed = raw.panelCollapsed;
+    if (typeof raw.showAll === 'boolean') out.showAll = raw.showAll;
     return out;
   }
 
@@ -136,7 +138,7 @@
 
   function resetProfile(username) {
     if (scanner.isRunning()) scanner.stop();
-    profile = { username, seen: new Map() };
+    profile = { username, seen: new Map(), revealed: false };
     scan = { running: false, count: 0, target: settings.scanTarget, lastReason: null };
     analysis = null;
   }
@@ -162,6 +164,20 @@
       RO.highlight.clear();
     }
     renderPanel();
+    // The first time this profile has enough reels to judge, play the reveal once.
+    if (context.kind === 'reels' && analysis && analysis.sufficient && !profile.revealed && !scan.running) {
+      playReveal();
+    }
+  }
+
+  // The one orchestrated moment: grid sweep plus the panel joining in. Never
+  // while a scan is scrolling the page, never on top of one already playing.
+  function playReveal() {
+    if (context.kind !== 'reels' || scan.running || !analysis || !analysis.sufficient) return;
+    if (typeof RO.highlight.reveal !== 'function' || RO.highlight.isRevealing()) return;
+    profile.revealed = true;
+    const timing = RO.highlight.reveal();
+    if (timing && typeof panel.reveal === 'function') panel.reveal(timing);
   }
 
   function renderPanel() {
@@ -192,6 +208,7 @@
       scanner.start(wanted).then((result) => {
         scan = { running: false, count: countWithViews(), target: wanted, lastReason: result.reason };
         refresh();
+        playReveal();
       });
     },
     onStop() {
@@ -205,6 +222,12 @@
     },
     onLocate(code) {
       RO.highlight.flash(code);
+    },
+    onFocusReel(code) {
+      if (typeof RO.highlight.setFocus === 'function') RO.highlight.setFocus(code);
+    },
+    onReplay() {
+      playReveal();
     },
   });
 
