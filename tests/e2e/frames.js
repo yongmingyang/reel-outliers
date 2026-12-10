@@ -119,6 +119,17 @@ async function panelShot(page, name) {
   if (clip.width > 24 && clip.height > 24) await page.shot(name, clip);
 }
 
+// A tight crop around the first element matching a page selector (a tile).
+async function tileShot(page, name, selector, pad = 10) {
+  const y0 = await page.evaluate('window.scrollY');
+  await page.evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (el) el.scrollIntoView({ block: 'center' }); })()`);
+  await sleep(120);
+  const clip = await page.evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return null; const r = el.getBoundingClientRect(); return { x: Math.max(0, r.x - ${pad}) + window.scrollX, y: Math.max(0, r.y - ${pad}) + window.scrollY, width: r.width + ${pad * 2}, height: r.height + ${pad * 2} }; })()`);
+  if (clip && clip.width > 0 && clip.height > 0) await page.shot(name, clip);
+  await page.evaluate(`window.scrollTo(0, ${y0})`);
+  await sleep(80);
+}
+
 // Grab frames as fast as the browser hands them over, named by elapsed ms.
 async function burst(page, prefix, trigger) {
   const t0 = Date.now();
@@ -179,16 +190,21 @@ async function run() {
     const replayCount = await burst(page, 'replay', `${PANEL}.querySelector('button.replay').click()`);
     await sleep(300);
 
-    // Hover a row: its tile gets the focus frame.
+    await tileShot(page, 'tile-01-viral', 'a[data-ro-tier="viral"]');
+    await tileShot(page, 'tile-02-notable', 'a[data-ro-tier="notable"]');
+
+    // Hover a row: its tile gets the target brackets.
     await page.evaluate(`${PANEL}.querySelector('li.row').dispatchEvent(new MouseEvent('mouseenter'))`);
     await sleep(150);
     await page.shot('state-04-row-hover');
+    await tileShot(page, 'tile-03-viral-focus', 'a[data-ro-focus]');
     await page.evaluate(`${PANEL}.querySelector('li.row').dispatchEvent(new MouseEvent('mouseleave'))`);
 
     // Settings open, x-ray on, dim on.
     await page.evaluate(`(() => { const r = ${PANEL}; r.querySelector('details').open = true; const boxes = r.querySelectorAll('.check input'); boxes.forEach((b) => { b.checked = true; b.dispatchEvent(new Event('change')); }); })()`);
     await sleep(600);
     await page.shot('state-05-xray-dim');
+    await tileShot(page, 'tile-04-plain-xray', 'a[data-ro-tile]:not([data-ro-tier])');
     await panelShot(page, 'panel-05-settings');
     await page.evaluate(`(() => { const r = ${PANEL}; const boxes = r.querySelectorAll('.check input'); boxes.forEach((b) => { b.checked = false; b.dispatchEvent(new Event('change')); }); r.querySelector('details').open = false; })()`);
     await sleep(400);
@@ -205,6 +221,8 @@ async function run() {
     await page.goto(`${BASE}/natgeo/reels/?viral=0`);
     await sleep(2200);
     await panelShot(page, 'panel-07-no-outliers');
+    // The quiet finish when there is nothing to celebrate.
+    const nocritCount = await burst(page, 'nocrit', `${PANEL}.querySelector('button.replay').click()`);
     await page.goto(`${BASE}/natgeo/reels/?total=4`);
     await panelShot(page, 'panel-08-insufficient');
     await page.goto(`${BASE}/natgeo/`);
@@ -220,11 +238,14 @@ async function run() {
     await page.evaluate('window.__preview.setState("outliers")');
     await sleep(700);
     await page.shot('state-07-preview-bright-tiles');
+    await tileShot(page, 'tile-05-preview-viral-bright', 'a[data-ro-tier="viral"]');
+    await tileShot(page, 'tile-06-preview-notable', 'a[data-ro-tier="notable"]');
     await page.evaluate('document.getElementById("t-xray").click()');
     await sleep(200);
     await page.shot('state-08-preview-xray');
+    await tileShot(page, 'tile-07-preview-plain-bright', 'a[data-ro-tile]:not([data-ro-tier])');
 
-    console.log(`frames: load ${firstCount}, scan ${scanCount}, replay ${replayCount}; stills written to ${OUT}`);
+    console.log(`frames: load ${firstCount}, scan ${scanCount}, replay ${replayCount}, nocrit ${nocritCount}; stills written to ${OUT}`);
   } finally {
     if (browser) browser.close();
     server.kill();

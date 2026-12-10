@@ -1,6 +1,7 @@
 // Marks outlier tiles on Instagram's reels grid: a tier attribute on the
-// anchor (styled by content.css) and one multiple tab inside it. Optionally an
-// x-ray readout on every other tile, and one orchestrated reveal.
+// anchor (styled by content.css as a gold or sky-blue item-slot frame) and one
+// damage number inside it showing the multiple. Optionally a plain number on
+// every other tile (x-ray), and one orchestrated reveal: the hunt.
 // apply() runs on every DOM mutation, so it only writes when a value changed;
 // a second call with the same input touches nothing and cannot loop.
 // The reveal and the focus frame only write attributes, which the page's
@@ -15,22 +16,34 @@
   const TILE_ATTR = 'data-ro-tile';
   const XRAY_ATTR = 'data-ro-xray'; // on <html> while showAll is on
   const REVEAL_ATTR = 'data-ro-reveal'; // on <html> while the reveal plays
-  const WAIT_ATTR = 'data-ro-wait'; // outlier in view, not yet locked by the sweep
-  const HIT_ATTR = 'data-ro-hit'; // the sweep has passed this tile
+  const WAIT_ATTR = 'data-ro-wait'; // outlier in view, not yet hit by the ripple
+  const HIT_ATTR = 'data-ro-hit'; // the ripple has hit this tile
   const FOCUS_ATTR = 'data-ro-focus';
-  const LABEL_ATTR = 'data-ro-x'; // tab / readout text, drawn by CSS
+  const LABEL_ATTR = 'data-ro-x'; // damage-number text, drawn by CSS
   const BADGE_CLASS = 'ro-badge';
+  const BURST_CLASS = 'ro-burst'; // starburst behind a critical number
   const READOUT_CLASS = 'ro-xray';
-  const LINE_CLASS = 'ro-scanline';
+  const FX_LAYER_TAG = 'ro-fx-layer';
+  const FX_TAG = 'ro-fx';
   const FLASH_CLASS = 'ro-flash';
   const FLASH_MS = 1600;
   const CODE_RE = /^[A-Za-z0-9_-]+$/;
 
-  // Reveal timeline, ms. Drop back, sweep, count up, hold, release.
-  const TIMING = Object.freeze({ dropMs: 120, sweepMs: 860, countMs: 520, holdMs: 320 });
-  const SWEEP_START = TIMING.dropMs;
-  const SWEEP_END = TIMING.dropMs + TIMING.sweepMs;
-  const TRIGGER_OFFSET = 18; // px below a tile's top edge: where its tab sits
+  // Reveal timeline, ms. Drop back, ripple of hits (a short hit-stop after
+  // each outlier), count up, banner, release.
+  const TIMING = Object.freeze({
+    dropMs: 160, // non-outliers fall back before the first hit
+    stepMs: 58, // between hits in reading order
+    minStepMs: 26, // floor when many tiles are in view
+    rippleMaxMs: 900, // the whole ripple fits in this, however many tiles
+    hitStopMs: 130, // pause after a critical hit (half after a notable)
+    countMs: 640, // a critical number counting up from 1.0x
+    bannerGapMs: 240, // last hit to banner
+    bannerMs: 1150, // banner on screen
+    releaseMs: 640, // banner start to dims lifting
+    floatMs: 560, // plain numbers floating away
+  });
+  const ROW_SNAP = 12; // px: tiles whose tops differ by less share a row
 
   let marked = new Set(); // anchors we currently mark
   let readouts = new Set(); // anchors carrying an x-ray readout
@@ -86,6 +99,12 @@
     const tier = row.tier;
     setA(anchor, TIER_ATTR, tier);
     const badge = ensureChild(anchor, BADGE_CLASS);
+    // The starburst is made once with the badge; CSS shows it for viral only.
+    if (!badge.firstElementChild) {
+      const burst = document.createElement('i');
+      burst.className = BURST_CLASS;
+      badge.appendChild(burst);
+    }
     setA(badge, TIER_ATTR, tier);
     if (!counting.has(anchor)) setA(badge, LABEL_ATTR, formatMultiple(row.multiple));
   }
@@ -203,7 +222,7 @@
     flashTimer = setTimeout(stopFlash, FLASH_MS);
   }
 
-  // A strong temporary frame on one tile, so the eye links list and grid.
+  // Target brackets on one tile, so the eye links list and grid.
   function setFocus(code) {
     const anchor = code == null ? null : anchorFor(code);
     if (anchor === focusAnchor) return;
@@ -212,7 +231,7 @@
     if (anchor) setA(anchor, FOCUS_ATTR, '');
   }
 
-  // ---------- the reveal ----------
+  // ---------- the reveal: the hunt ----------
 
   function bezier(x1, y1, x2, y2) {
     const cx = 3 * x1, bx = 3 * (x2 - x1) - cx, ax = 1 - cx - bx;
@@ -235,11 +254,51 @@
   // The count races, then lands: almost all of the travel in the first third.
   const EASE_COUNT = bezier(0.22, 1, 0.36, 1);
 
+  // Deterministic jitter, so every replay throws its sparkles the same way.
+  function jitter(i, salt) {
+    const v = Math.sin((i + 1) * 12.9898 + salt * 78.233) * 43758.5453;
+    return v - Math.floor(v);
+  }
+
   function isRevealing() {
     return !!show;
   }
 
-  // Plays once (about 1.8 s), then settles into the steady state. Returns the
+  function fx(kind, vars, extra) {
+    const node = document.createElement(FX_TAG);
+    node.setAttribute('data-k', kind);
+    if (extra) for (const k of Object.keys(extra)) node.setAttribute(k, extra[k]);
+    for (const k of Object.keys(vars)) {
+      const v = vars[k];
+      node.style.setProperty('--' + k, typeof v === 'number' ? Math.round(v * 10) / 10 + (k === 'r' ? 'deg' : k === 'd' ? 'ms' : 'px') : v);
+    }
+    return node;
+  }
+
+  function sparks(frag, cx, cy, n, at, spread, colors, salt) {
+    for (let i = 0; i < n; i++) {
+      const ang = (i / n) * Math.PI * 2 + jitter(i, salt) * 0.6;
+      const dist = spread * (0.55 + jitter(i, salt + 1) * 0.6);
+      const size = 9 + jitter(i, salt + 2) * 10;
+      frag.appendChild(fx('spark', {
+        x: cx - size / 2, y: cy - size / 2, w: size, h: size,
+        dx: Math.cos(ang) * dist, dy: Math.sin(ang) * dist * 0.8 - spread * 0.25,
+        d: at + jitter(i, salt + 3) * 50,
+        c: colors[i % colors.length],
+      }, i % 3 === 0 ? { 'data-star': '' } : null));
+    }
+  }
+
+  function bannerText(a) {
+    const outliers = Array.isArray(a.outliers) ? a.outliers : [];
+    const v = outliers.filter((r) => r && r.tier === 'viral').length;
+    const n = outliers.length - v;
+    if (v) return { text: v + ' VIRAL REEL' + (v === 1 ? '!' : 'S!'), loud: true };
+    if (n) return { text: n + ' NOTABLE REEL' + (n === 1 ? '' : 'S'), loud: false, quiet: false };
+    return { text: 'NO CRITS THIS TIME', loud: false, quiet: true };
+  }
+
+  // Plays once (about 2.5 s), then settles into the steady state. Returns the
   // timing so the panel can move with it, or null when nothing plays
   // (already playing, reduced motion, nothing analysed yet).
   function reveal() {
@@ -249,11 +308,12 @@
     const root = document.documentElement;
     if (!root || !document.body) return null;
 
-    show = { raf: 0, start: 0, line: null, queue: [], qi: 0 };
-    apply(lastTiles, lastAnalysis, lastSettings); // readouts on every tile
+    show = { raf: 0, start: 0, layer: null, queue: [], qi: 0 };
+    apply(lastTiles, lastAnalysis, lastSettings); // plain numbers on every tile
 
     // One batch of layout reads; nothing below reads layout again.
     const vh = window.innerHeight || root.clientHeight || 800;
+    const vw = window.innerWidth || root.clientWidth || 1200;
     const queue = [];
     for (const tile of lastTiles) {
       const anchor = tile && tile.anchor;
@@ -261,39 +321,87 @@
       const row = a.byCode.get(tile.code);
       if (!row) continue;
       const r = anchor.getBoundingClientRect();
-      if (r.bottom <= 0 || r.top >= vh || r.width === 0) continue;
+      if (r.bottom <= 0 || r.top >= vh || r.right <= 0 || r.left >= vw || r.width === 0) continue;
       const outlier = row.tier === 'viral' || row.tier === 'notable';
-      queue.push({ anchor, row, outlier, y: Math.max(0, r.top + TRIGGER_OFFSET) });
+      queue.push({ anchor, row, outlier, viral: row.tier === 'viral', r: { left: r.left, top: r.top, width: r.width, height: r.height }, at: 0 });
     }
-    queue.sort((p, q) => p.y - q.y);
-    // Sweep from the top of the first visible tile, so every frame of the
-    // sweep is spent on the grid, not on the profile header above it.
-    const top = queue.length ? Math.max(0, Math.min(queue[0].y - TRIGGER_OFFSET, vh * 0.6)) : 0;
-    for (const item of queue) if (item.outlier) setA(item.anchor, WAIT_ATTR, '');
-    show.queue = queue;
+    // Reading order: rows top to bottom, then left to right.
+    queue.sort((p, q) => (Math.abs(p.r.top - q.r.top) < ROW_SNAP ? p.r.left - q.r.left : p.r.top - q.r.top));
 
-    show.top = top;
-    show.vh = vh;
-    // Hold briefly once the last count has landed (or the line has left), then release.
-    const timeAt = (y) => SWEEP_START + ((y - top) / Math.max(1, vh - top)) * TIMING.sweepMs;
-    let settle = SWEEP_END;
-    for (const item of queue) if (item.outlier) settle = Math.max(settle, timeAt(item.y) + TIMING.countMs);
-    show.end = Math.round(settle + TIMING.holdMs);
+    const n = queue.length;
+    const step = n > 1 ? Math.max(TIMING.minStepMs, Math.min(TIMING.stepMs, TIMING.rippleMaxMs / (n - 1))) : 0;
+    let t = TIMING.dropMs;
+    let lastHit = t;
+    let lastOutlier = -1;
+    for (const item of queue) {
+      item.at = Math.round(t);
+      lastHit = item.at;
+      if (item.outlier) lastOutlier = item.at;
+      t += step;
+      if (item.viral) t += TIMING.hitStopMs;
+      else if (item.outlier) t += TIMING.hitStopMs / 2;
+    }
+    const bannerAt = Math.round(Math.max(lastHit + TIMING.bannerGapMs, lastOutlier >= 0 ? lastOutlier + TIMING.countMs * 0.7 : 0));
+    const releaseAt = bannerAt + TIMING.releaseMs;
+    show.end = Math.max(bannerAt + TIMING.bannerMs, releaseAt + TIMING.floatMs);
+    show.releaseAt = releaseAt;
+
+    // Every temporary element, made once, placed and timed with inline
+    // properties, in one fixed layer that is removed when the reveal ends.
+    const frag = document.createDocumentFragment();
+    queue.forEach((item, i) => {
+      const { left, top, width: w, height: h } = item.r;
+      if (item.outlier) setA(item.anchor, WAIT_ATTR, '');
+      frag.appendChild(fx('flash', { x: left, y: top, w, h, d: item.at }, item.outlier ? { 'data-big': '' } : null));
+      // A blade from lower left to upper right across the tile.
+      const ang = -28 - (i % 3) * 7;
+      const len = Math.hypot(w, w * 0.6) * 1.05;
+      const sx = left + w * 0.02;
+      const sy = top + h * 0.42 + w * 0.32;
+      frag.appendChild(fx('slash', { x: sx, y: sy, w: len, r: ang, d: item.at }, item.outlier ? { 'data-big': '' } : null));
+      if (!item.outlier) return;
+      // Outliers: a crossing second blade, an impact ring, sparkles, and for
+      // viral reels a pillar of light through the tile.
+      frag.appendChild(fx('slash', { x: left + w * 0.04, y: top + h * 0.12, w: len, r: 34, d: item.at + 55 }, { 'data-big': '' }));
+      const cx = left + (item.viral ? 78 : 50);
+      const cy = top + (item.viral ? 42 : 28);
+      const ring = item.viral ? 170 : 110;
+      frag.appendChild(fx('ring', { x: cx - ring / 2, y: cy - ring / 2, w: ring, h: ring, d: item.at + 30 }));
+      sparks(frag, cx, cy, item.viral ? 14 : 8, item.at + 40, item.viral ? 120 : 80,
+        item.viral ? ['#FFF06A', '#FFFFFF', '#FF7ADC', '#FFC93C'] : ['#FFF06A', '#FFFFFF', '#5CC8FF'], i * 7);
+      if (item.viral) {
+        const pw = w * 0.62;
+        frag.appendChild(fx('pillar', { x: left + w / 2 - pw / 2, y: top - 90, w: pw, h: h + 90, d: item.at + 70 }));
+      }
+    });
+
+    const b = bannerText(a);
+    const by = Math.round(Math.max(64, vh * 0.13));
+    if (b.loud) {
+      frag.appendChild(fx('glow', { x: vw / 2 - 300, y: by - 50, w: 600, h: 170, d: bannerAt }));
+      sparks(frag, vw / 2, by + 32, 12, bannerAt + 60, 230, ['#FFF06A', '#FFFFFF', '#FFC93C', '#FF7ADC'], 99);
+    }
+    const banner = fx('banner', { y: by, d: bannerAt });
+    banner.setAttribute('data-t', b.text);
+    if (b.quiet) banner.setAttribute('data-quiet', '');
+    frag.appendChild(banner);
+
+    const layer = document.createElement(FX_LAYER_TAG);
+    layer.setAttribute('aria-hidden', 'true');
+    layer.appendChild(frag);
+    root.appendChild(layer);
+    show.layer = layer;
+    show.queue = queue;
 
     setA(root, REVEAL_ATTR, 'drop');
     show.start = performance.now();
     show.raf = requestAnimationFrame(frame);
-    return { sweepStart: SWEEP_START, sweepMs: TIMING.sweepMs, total: show.end };
-  }
-
-  function makeLine(y) {
-    const line = document.createElement('div');
-    line.className = LINE_CLASS;
-    line.setAttribute('aria-hidden', 'true');
-    // Inline and important: content.css resets the element with all: initial.
-    line.style.setProperty('transform', 'translate3d(0,' + (y - 1).toFixed(1) + 'px,0)', 'important');
-    document.documentElement.appendChild(line);
-    return line;
+    return {
+      sweepStart: TIMING.dropMs,
+      sweepMs: Math.max(240, lastHit - TIMING.dropMs + 200),
+      bannerAt,
+      total: show.end,
+    };
   }
 
   function hit(item, now) {
@@ -301,7 +409,7 @@
     if (!anchor.isConnected) return;
     if (item.outlier && anchor.hasAttribute(TIER_ATTR)) {
       const badge = findChild(anchor, BADGE_CLASS);
-      if (badge) {
+      if (badge && item.viral && typeof item.row.multiple === 'number') {
         counting.set(anchor, { t0: now, to: item.row.multiple, badge });
         setA(badge, LABEL_ATTR, '1.0x');
       }
@@ -315,22 +423,11 @@
     const t = now - show.start;
     const root = document.documentElement;
 
-    if (t >= SWEEP_START && root.getAttribute(REVEAL_ATTR) === 'drop') setA(root, REVEAL_ATTR, 'sweep');
+    const phase = t >= show.releaseAt ? 'release' : t >= TIMING.dropMs ? 'hunt' : 'drop';
+    if (root.getAttribute(REVEAL_ATTR) !== phase) setA(root, REVEAL_ATTR, phase);
 
-    // A scanner moves at a constant rate: linear on purpose.
-    const p = Math.min(1, Math.max(0, (t - SWEEP_START) / TIMING.sweepMs));
-    const y = show.top + p * (show.vh - show.top);
-    if (t >= SWEEP_START && p < 1) {
-      if (!show.line) show.line = makeLine(y);
-      else show.line.style.setProperty('transform', 'translate3d(0,' + (y - 1).toFixed(1) + 'px,0)', 'important');
-    } else if (show.line) {
-      show.line.remove();
-      show.line = null;
-    }
-    if (t >= SWEEP_START) {
-      const q = show.queue;
-      while (show.qi < q.length && q[show.qi].y <= y) hit(q[show.qi++], now);
-    }
+    const q = show.queue;
+    while (show.qi < q.length && q[show.qi].at <= t) hit(q[show.qi++], now);
 
     for (const [anchor, c] of counting) {
       const k = Math.min(1, (now - c.t0) / TIMING.countMs);
@@ -355,7 +452,7 @@
     const s = show;
     show = null;
     if (s.raf) cancelAnimationFrame(s.raf);
-    if (s.line) s.line.remove();
+    if (s.layer) s.layer.remove();
     for (const item of s.queue) {
       dropA(item.anchor, WAIT_ATTR);
       dropA(item.anchor, HIT_ATTR);
@@ -363,7 +460,7 @@
     for (const [, c] of counting) if (c.badge.isConnected) setA(c.badge, LABEL_ATTR, formatMultiple(c.to));
     counting.clear();
     setRootFlag(REVEAL_ATTR, false);
-    // Clears the transient readouts unless showAll keeps them.
+    // Clears the transient plain numbers unless showAll keeps them.
     apply(lastTiles, lastAnalysis, lastSettings);
   }
 

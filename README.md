@@ -4,21 +4,29 @@ A Chrome extension for studying what works on Instagram. Open any profile's
 Reels tab and it works out what a typical reel gets, then highlights the ones
 that clearly broke out.
 
-![Reel Outliers on the mock harness profile after a scan: two viral reels framed in lime with their multiples, the panel showing typical views, the distribution strip and the ranked list](docs/screenshot.png)
+![Reel Outliers on the mock harness profile after a scan: a viral reel in a gold frame with a pink 30.1x damage number, the game-window panel showing typical views, the minimap and the outlier list](docs/screenshot.png)
+
+The look is a homage to classic 2D MMO interfaces, drawn entirely in CSS and
+inline SVG with system fonts; it uses no third-party assets.
 
 - **Typical and average views** for the reels it has scanned (median and mean).
-- **Viral reels framed on the grid** with a tab like `12.4x`, meaning 12.4
-  times that profile's typical reel. The default bar is 10x; a quieter
-  "notable" tier starts at 3x.
-- **A distribution strip**: one tick per reel on a log scale of multiples, so
-  the pack sits around 1x and the outliers stand out far to the right.
-- **A ranked list** of the outliers in a small panel: hover a row to frame its
-  tile, click to jump to it, open it in a new tab, copy the list, or export
-  everything as CSV.
-- **Scan** auto-scrolls to load the latest N reels (60 by default), then puts
-  you back where you were and plays the reveal: a scanline sweeps the grid
-  and locks onto each outlier. **Replay** in the panel plays it again.
-- **X-ray** (optional): show every reel's multiple on the grid, not only the outliers'.
+- **Viral reels marked on the grid** with a gold item frame and a critical-hit
+  damage number like `12.4x`, meaning 12.4 times that profile's typical reel.
+  The default bar is 10x; a quieter "notable" tier starts at 3x and gets a
+  sky-blue frame and a yellow-orange number.
+- **A minimap**: one tick per reel on a log scale of multiples, so the pack
+  sits around 1x and the outliers (gold stars, blue ticks) stand out far to
+  the right.
+- **A ranked list** of the outliers in a small game-window panel: hover a row
+  to target its tile, click to jump to it, open it in a new tab, copy the
+  list, or export everything as CSV.
+- **Scan** auto-scrolls to load the latest N reels (60 by default), with an
+  EXP bar for progress, then puts you back where you were and plays the
+  reveal: a ripple of hits across the grid, a crit with sparkles and a pillar
+  of light on each viral reel, and a banner such as `2 VIRAL REELS!`.
+  **Replay** in the panel plays it again.
+- **X-ray** (optional): a small plain number with the multiple on every other
+  reel, not only the outliers.
 
 It measures against the **median**, not the plain average, because one viral
 reel drags an average up and hides the others.
@@ -45,7 +53,7 @@ the reload arrow on the extension's card and refresh the Instagram tab.
 | Notable | Views at or above *notable multiple* x typical. Default 3x, 0 turns it off. |
 | Scan latest N | Scrolls the Reels tab for you until N reels are loaded. |
 | Dim other reels | Darkens everything that is not an outlier. |
-| Show every reel's multiple | X-ray: a small readout like `0.8x` on every other tile. |
+| Show every reel's multiple | X-ray: a small plain number like `0.8x` on every other tile. |
 | Replay | Plays the reveal again (handy when screen-recording). |
 
 It needs at least 5 reels before it flags anything. Thresholds and the scan

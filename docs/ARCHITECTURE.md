@@ -217,27 +217,37 @@ the original behaviour.
 ### `src/content/highlight.js`
 - `RO.highlight.apply(tiles: Tile[], analysis: Analysis | null, settings: Settings)` idempotent.
   Sets `data-ro-tier="viral|notable"` on the anchor and adds one
-  `<span class="ro-badge" data-ro-x="12.4x">` tab (the text is drawn by CSS from
-  `data-ro-x`, so the reveal's count-up only writes an attribute). Marks every
+  `<span class="ro-badge" data-ro-x="12.4x"><i class="ro-burst"></i></span>`
+  damage number (the text is drawn by CSS from `data-ro-x`, so the reveal's
+  count-up only writes an attribute; the `<i>` is the critical starburst, made
+  once with the badge and shown for viral only). Marks every
   tile it is given with `data-ro-tile`. Sets `data-ro-dim` on `<html>` when
   `settings.dimOthers` and there is at least one outlier, so the dim rule only
   ever touches grid tiles. When `settings.showAll` (or while the reveal plays)
-  every other tile gets a `<span class="ro-xray" data-ro-x="0.8x">` readout and
+  every other tile gets a `<span class="ro-xray" data-ro-x="0.8x">` plain number and
   `<html>` gets `data-ro-xray`. Removes its marks from tiles that no longer qualify.
 - `RO.highlight.clear()` removes everything it added and stops a running reveal.
-- `RO.highlight.flash(code)` scrolls that tile into view and blinks a frame on it (no-op when the tile is not mounted).
-- `RO.highlight.setFocus(code | null)` puts a strong temporary frame
+- `RO.highlight.flash(code)` scrolls that tile into view and locks target brackets on it, blinking (no-op when the tile is not mounted).
+- `RO.highlight.setFocus(code | null)` puts target brackets
   (`data-ro-focus`) on one tile, used while a panel row or strip tick is hovered or focused.
-- `RO.highlight.reveal() -> { sweepStart, sweepMs, total } | null` plays the
-  reveal once (about 1.8 s): non-outliers dim (`html[data-ro-reveal]`), a fixed
-  lime `.ro-scanline` sweeps the viewport from the first visible tile down, each
-  tile it passes gets `data-ro-hit` (readouts type on, outlier frames lock on
-  and their tabs count up from 1.0x), then a short hold and release. Only tiles
-  in the viewport animate; one batch of layout reads at the start. Returns
+- `RO.highlight.reveal() -> { sweepStart, sweepMs, bannerAt, total } | null`
+  plays the hunt once (about 2.3 to 2.6 s). `html[data-ro-reveal]` steps
+  `drop` (non-outliers dim) -> `hunt` -> `release` (dims lift, plain numbers
+  float up and fade unless showAll). In `hunt`, the tiles in view are hit in
+  reading order (rows top to bottom, then left to right, 26 to 58 ms apart, the
+  whole ripple capped near 900 ms, with a 130 ms hit-stop after a viral reel
+  and half that after a notable one): each gets `data-ro-hit` (its number pops,
+  overshoots and shakes; a viral number slams in and counts up from 1.0x; the
+  frame snaps on). Flashes, slashes, impact rings, sparkles, viral pillars of
+  light and the finishing banner (`N VIRAL REELS!`, `N NOTABLE REELS`, or a
+  quiet `NO CRITS THIS TIME`) are `<ro-fx>` elements in one fixed
+  `<ro-fx-layer>`, all made at reveal start with their position and delay in
+  inline custom properties, and removed at the end. One rAF loop; one batch
+  of layout reads at the start; only tiles in the viewport animate. Returns
   `null` and does nothing when one is already playing, under
   `prefers-reduced-motion: reduce`, or when the analysis is not sufficient.
-  Writes only attributes during the animation, so the page observer in
-  main.js is not triggered by it.
+  Child nodes change only at the start and the end; during the animation it
+  writes attributes only, so the page observer in main.js is not looped by it.
 - `RO.highlight.isRevealing() -> boolean`, `RO.highlight.TIMING` (ms constants).
 
 ### `src/content/panel.js`
@@ -245,9 +255,10 @@ the original behaviour.
   - `onFocusReel` fires when an outlier row or strip tick is hovered or focused
     (and with `null` when it is left); main.js forwards it to `RO.highlight.setFocus`.
   - `onReplay` fires from the footer's `replay` control; main.js plays the reveal.
-  - `reveal(timing)` is the panel's half of the reveal: the distribution strip's
-    ticks draw in left to right and the outlier rows stamp in one by one, timed
-    by `{ sweepStart, sweepMs }` from `RO.highlight.reveal()`. No-op under reduced motion.
+  - `reveal(timing)` is the panel's half of the reveal: the stats roll up from
+    zero, the EXP bar fills, the minimap's ticks draw in left to right and the
+    outlier rows drop in one by one like loot, timed by `{ sweepStart, sweepMs }`
+    from `RO.highlight.reveal()`. No-op under reduced motion.
 
 ```
 ViewModel {
@@ -260,20 +271,37 @@ ViewModel {
 
 The panel owns CSV download and copy-to-clipboard (it has the analysis and the
 username). It lives in a shadow root so Instagram's CSS cannot reach it.
-Changing figures (typical, avg, top, scanned) roll to their new value over
-about 500 ms when they change; the distribution strip (one tick per reel on a
-log axis of multiples, 0.1x to at least 40x) is rebuilt only when the
-multiples or thresholds change.
+Changing figures (typical, average, top reel, reels scanned) roll to their new
+value over about 500 ms when they change. The EXP bar shows reels scanned
+toward the scan target (`34 / 60 [56.67%]`), live while scanning. The
+distribution strip, drawn as a dark minimap (one tick per reel on a log axis
+of multiples, 0.1x to at least 40x), is rebuilt only when the multiples or
+thresholds change.
 
-**Visual system** (shared by panel.js and content.css): `#16150F` ground,
-`#3A382F` hairlines, `#F2EDE4` text, `#736E62` muted, `#B4523A` terracotta for
-the notable tier and all ordinary emphasis (primary button, hover, focus
-rings), `#9EFF00` lime reserved as a signal for the viral tier and live state
-(viral frame, tab and numbers, the panel's top rule, the scanline, the cursor
-glyph). Hard corners, no shadows or gradients; structure from 1px hairlines.
-Type: Bricolage Grotesque 800 for the typical-views figure only, JetBrains
-Mono (falling back to the system monospace) for everything else, tabular
-figures. No remote fonts: both are used only if installed locally.
+**Visual system** (shared by panel.js and content.css): a homage to classic
+2D MMO interfaces, drawn from scratch in CSS and inline SVG with system fonts;
+no third-party assets, no remote resources.
+
+| Token | Value | Use |
+|---|---|---|
+| title bar | `#8CC2F7` `#74AEEF` / `#4C86D4` `#2F62B0`, 1px white top highlight | glossy window title, collapsed chip |
+| window edge | `#17294D` | window border, text outlines, plain-number outline |
+| body / well | `#EAF1FA` / `#CFDCEC` with `#93A9C6` line and an inner shadow | panel body, stat well, settings well |
+| text | `#27324A` (strong `#17294D`), muted `#52617E` | body copy on the pale body |
+| primary button | `#FFD978` `#FFC24D` / `#F79A2A` `#F0791A`, border `#96450A`, white text outlined `#7A3A06` | Scan, Go to Reels, checked boxes |
+| EXP bar | track `#121A33`, fill `#F2EE4A` to `#B4D41C` | scan progress |
+| tooltip | `rgba(10, 18, 46, 0.92)` with a light inner line | group headers, empty states |
+| rarity | gold `#FFC93C` (viral), sky `#5CC8FF` (notable) | grid frames, item slots, headers, minimap |
+| damage | fill `#FFF06A` to `#FF8A1E`, outline `#5A1E00` | notable numbers |
+| critical | fill `#FF7ADC` to `#C2125F`, outline `#3D0A3A`, starburst | viral numbers |
+| plain | fill white to `#D5E1F3`, outline `#17294D` | x-ray numbers |
+
+Damage numbers are two layers of the same text: a thick dark
+`-webkit-text-stroke` outline behind, a `background-clip: text` gradient fill
+with a thin light rim in front, tight negative letter-spacing so the glyphs
+kiss. Type: `"Arial Rounded MT Bold", "Varela Round", "Nunito", "Arial Black"`
+at 900 for numbers and the banner; `Tahoma, Verdana, "Segoe UI", Arial` at 11
+to 13px for the UI. Fonts are used only if installed locally.
 
 ### `src/content/main.js`
 Loads settings from `chrome.storage.local`, keeps a cache of every intercepted

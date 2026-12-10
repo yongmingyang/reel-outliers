@@ -1,16 +1,25 @@
 /*
  * Reel Outliers: marks on Instagram's own reels grid.
- * Injected into instagram.com, so every selector targets only attributes and
- * classes this extension adds (data-ro-*, .ro-*). Nothing here styles
- * Instagram's own elements unless we have marked them.
+ * Injected into instagram.com, so every selector targets only attributes,
+ * classes and elements this extension adds (data-ro-*, .ro-*, <ro-fx*>).
+ * Nothing here styles Instagram's own elements unless we have marked them.
  *
- * Palette (mirrors the panel stylesheet in panel.js):
- *   #16150F ground   #F2EDE4 text   #3A382F hairline   #736E62 muted
- *   #B4523A terracotta: the notable tier and ordinary emphasis
- *   #9EFF00 lime: a signal, only for the viral tier and the live scanline
- * Hard corners, no shadows. The 1px #16150F keylines are outlines that keep
- * the marks legible over bright thumbnails.
+ * The look is a homage to classic 2D MMO interfaces, drawn entirely in CSS
+ * and inline SVG: the multiple is a floating damage number.
+ *   damage   fill #FFF06A -> #FF8A1E, outline #5A1E00   (notable)
+ *   critical fill #FF7ADC -> #C2125F, outline #3D0A3A   (viral)
+ *   plain    fill #FFFFFF -> #D5E1F3, outline #17294D   (x-ray)
+ *   frames   gold #FFC93C (viral, a treasured item slot), sky #5CC8FF (notable)
+ * Numbers are built from two layers of the same text drawn from data-ro-x:
+ * ::after is the thick dark outline (behind), ::before the gradient fill
+ * with a thin light rim (in front). The count-up only writes the attribute.
  */
+
+@property --ro-gold-a {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 135deg;
+}
 
 /* The anchor is position: static on Instagram. Its overlay children sit
    inside its own box, so making it the containing block is layout-neutral. */
@@ -33,76 +42,162 @@ a[data-ro-tier]::after {
   border-radius: 0 !important;
 }
 
+/* Viral: a gold item-slot frame. Dark keyline outside, gold gradient band,
+   a light inner bevel, a warm inner glow, a sparkle in the free corner
+   (Instagram uses top-right for pinned and bottom-left for views). The
+   gradient turns slowly, so a sheen travels round the frame. */
 a[data-ro-tier="viral"]::after {
-  border: 4px solid #9EFF00 !important;
-  outline: 1px solid #16150F !important;
-  outline-offset: -5px !important;
+  border: 6px solid transparent !important;
+  border-image: linear-gradient(var(--ro-gold-a), #9A6200 0%, #FFE27A 18%, #F2B21E 34%, #FFF6C4 50%, #E39A12 66%, #FFD95E 82%, #9A6200 100%) 1 !important;
+  outline: 1.5px solid #4A2800 !important;
+  outline-offset: -1.5px !important;
+  box-shadow: inset 0 0 0 1px #FFF7D6, inset 0 0 0 2.5px rgba(110, 62, 0, 0.75), inset 0 0 22px rgba(255, 196, 60, 0.45) !important;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath d='M20 1C21.6 13.5 26.5 18.4 39 20C26.5 21.6 21.6 26.5 20 39C18.4 26.5 13.5 21.6 1 20C13.5 18.4 18.4 13.5 20 1Z' fill='%23FFFBE6' stroke='%23B87400' stroke-width='2.2' stroke-linejoin='round'/%3E%3Ccircle cx='20' cy='20' r='3.2' fill='%23fff'/%3E%3C/svg%3E") no-repeat right 9px bottom 9px / 20px 20px !important;
+  animation: ro-gold 7s linear infinite;
 }
 
+@keyframes ro-gold {
+  0% { --ro-gold-a: 135deg; background-size: 20px 20px; }
+  8% { background-size: 26px 26px; }
+  16% { background-size: 17px 17px; }
+  24%, 100% { background-size: 20px 20px; }
+  100% { --ro-gold-a: 495deg; }
+}
+
+/* Notable: a thinner sky-blue slot frame (the "rare" colour). */
 a[data-ro-tier="notable"]::after {
-  border: 2px solid #B4523A !important;
-  outline: 1px solid #16150F !important;
-  outline-offset: -3px !important;
+  border: 3px solid transparent !important;
+  border-image: linear-gradient(180deg, #D8F5FF 0%, #5CC8FF 40%, #2386D0 100%) 1 !important;
+  outline: 1px solid #0C3762 !important;
+  outline-offset: -1px !important;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.7), inset 0 0 0 2px rgba(12, 55, 98, 0.55) !important;
 }
 
-/* ---------- tabs ---------- */
+/* ---------- damage numbers ---------- */
 
-/* Flush in the top-left corner, attached to the frame. Instagram uses
-   top-right for pinned / multi icons and bottom-left for the view count.
-   The text is drawn from data-ro-x so the count-up never touches the DOM tree. */
 a[data-ro-tier] > .ro-badge,
 a[data-ro-tile] > .ro-xray {
-  all: initial !important;
   position: absolute !important;
   top: 0 !important;
   left: 0 !important;
+  right: auto !important;
+  bottom: auto !important;
   z-index: 5 !important;
   pointer-events: none !important;
-  box-sizing: border-box !important;
+  box-sizing: content-box !important;
   display: block !important;
-  font-family: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace !important;
+  margin: 0 !important;
+  border: 0 !important;
+  background: none !important;
+  isolation: isolate !important;
+  font-family: "Arial Rounded MT Bold", "Varela Round", "Nunito", "Arial Black", "Helvetica Neue", sans-serif !important;
+  font-weight: 900 !important;
+  font-style: normal !important;
   font-variant-numeric: tabular-nums !important;
   line-height: 1 !important;
   white-space: nowrap !important;
+  text-transform: none !important;
+  text-decoration: none !important;
   -webkit-font-smoothing: antialiased !important;
+  /* transform and opacity are left without !important: the pop animates them. */
+  transform-origin: 30% 75%;
+  filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.28)) drop-shadow(0 0 5px rgba(0, 0, 0, 0.3)) !important;
 }
 
+/* Fill layer: gradient digits with a thin light rim. */
 a[data-ro-tier] > .ro-badge::before,
 a[data-ro-tile] > .ro-xray::before {
   content: attr(data-ro-x) !important;
+  position: relative !important;
+  z-index: 1 !important;
+  display: block !important;
+  color: transparent !important;
+  -webkit-background-clip: text !important;
+  background-clip: text !important;
+  -webkit-text-stroke: 1px rgba(255, 252, 220, 0.85) !important;
 }
 
+/* Outline layer: the same text, stroked thick and dark, behind the fill. */
+a[data-ro-tier] > .ro-badge::after,
+a[data-ro-tile] > .ro-xray::after {
+  content: attr(data-ro-x) !important;
+  position: absolute !important;
+  z-index: -1 !important;
+  display: block !important;
+  -webkit-text-stroke-linejoin: round !important;
+  stroke-linejoin: round !important;
+}
+
+/* The "x" sits a touch smaller in a real sprite font; letter-spacing makes
+   the glyphs kiss so the outlines merge into one shape. */
+
+/* Critical (viral): big, hot, with a starburst behind. */
 a[data-ro-tier] > .ro-badge[data-ro-tier="viral"] {
-  background: #9EFF00 !important;
-  color: #16150F !important;
-  font-size: 21px !important;
-  font-weight: 700 !important;
-  letter-spacing: -0.02em !important;
-  padding: 8px 10px 7px 9px !important;
-  border-right: 1px solid #16150F !important;
-  border-bottom: 1px solid #16150F !important;
+  font-size: 50px !important;
+  letter-spacing: -0.075em !important;
+  padding: 14px 16px 10px 13px !important;
+}
+a[data-ro-tier] > .ro-badge[data-ro-tier="viral"]::before {
+  background-image: linear-gradient(180deg, #FFEAF9 14%, #FF8BE0 32%, #F03A9A 52%, #C2125F 70%, #8C0A4A 86%) !important;
+  -webkit-text-stroke: 1.2px rgba(255, 228, 248, 0.9) !important;
+}
+a[data-ro-tier] > .ro-badge[data-ro-tier="viral"]::after {
+  top: 14px !important;
+  left: 13px !important;
+  color: #3D0A3A !important;
+  -webkit-text-stroke: 11px #3D0A3A !important;
 }
 
+/* Standard damage (notable). */
 a[data-ro-tier] > .ro-badge[data-ro-tier="notable"] {
-  background: #B4523A !important;
-  color: #F2EDE4 !important;
-  font-size: 13px !important;
-  font-weight: 700 !important;
-  padding: 6px 7px 5px 6px !important;
-  border-right: 1px solid #16150F !important;
-  border-bottom: 1px solid #16150F !important;
+  font-size: 33px !important;
+  letter-spacing: -0.07em !important;
+  padding: 10px 12px 8px 10px !important;
+}
+a[data-ro-tier] > .ro-badge[data-ro-tier="notable"]::before {
+  background-image: linear-gradient(180deg, #FFFDD8 14%, #FFF06A 32%, #FFC23A 52%, #FF8A1E 72%, #E8600C 86%) !important;
+}
+a[data-ro-tier] > .ro-badge[data-ro-tier="notable"]::after {
+  top: 10px !important;
+  left: 10px !important;
+  color: #5A1E00 !important;
+  -webkit-text-stroke: 8px #5A1E00 !important;
 }
 
-/* X-ray readout on every other tile: hidden unless showAll is on or the
-   reveal sweep has passed the tile. */
+/* The starburst behind a critical number (an <i> made once with the tab). */
+a[data-ro-tier] > .ro-badge > .ro-burst {
+  display: none !important;
+}
+a[data-ro-tier] > .ro-badge[data-ro-tier="viral"] > .ro-burst {
+  display: block !important;
+  position: absolute !important;
+  z-index: -2 !important;
+  left: 4px !important;
+  top: 2px !important;
+  width: 74px !important;
+  height: 74px !important;
+  margin: 0 !important;
+  pointer-events: none !important;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpolygon points='50.0 3.0 56.9 21.8 70.4 11.0 68.6 29.0 88.7 23.3 75.2 40.4 93.7 44.7 80.8 53.7 93.9 66.7 74.7 67.0 79.2 82.9 63.5 75.7 61.2 95.6 50.0 78.0 39.5 92.7 37.5 73.9 18.8 85.2 24.5 67.6 8.9 65.6 20.2 53.6 3.3 44.3 22.9 39.7 13.8 25.0 31.4 29.0 28.2 8.4 43.5 23.8' fill='%23FF5CC8' stroke='%233D0A3A' stroke-width='3' stroke-linejoin='round'/%3E%3Cpolygon points='54.0 17.2 56.4 33.2 68.7 22.8 63.5 38.1 79.2 34.7 67.5 45.7 83.0 50.0 67.5 54.3 79.2 65.3 63.5 61.9 68.7 77.2 56.4 66.8 54.0 82.8 47.8 67.9 38.3 80.9 39.8 64.8 25.3 71.9 34.1 58.4 18.0 57.9 32.0 50.0 18.0 42.1 34.1 41.6 25.3 28.1 39.8 35.2 38.3 19.1 47.8 32.1' fill='%23FFE36E'/%3E%3C/svg%3E") center / contain no-repeat !important;
+  transform-origin: 50% 50%;
+}
+
+/* Plain numbers on every other tile (x-ray): white with a navy outline. */
 a[data-ro-tile] > .ro-xray {
   display: none !important;
-  background: rgba(22, 21, 15, 0.88) !important;
-  color: #F2EDE4 !important;
-  font-size: 13px !important;
-  font-weight: 400 !important;
-  letter-spacing: 0.02em !important;
-  padding: 6px 7px 5px 6px !important;
+  font-size: 22px !important;
+  letter-spacing: -0.06em !important;
+  padding: 9px 10px 6px 9px !important;
+}
+a[data-ro-tile] > .ro-xray::before {
+  background-image: linear-gradient(180deg, #FFFFFF 30%, #D5E1F3 85%) !important;
+  -webkit-text-stroke: 0 transparent !important;
+}
+a[data-ro-tile] > .ro-xray::after {
+  top: 9px !important;
+  left: 9px !important;
+  color: #17294D !important;
+  -webkit-text-stroke: 6px #17294D !important;
 }
 
 html[data-ro-xray] a[data-ro-tile]:not([data-ro-tier]) > .ro-xray,
@@ -116,19 +211,25 @@ html[data-ro-reveal] a[data-ro-tile]:not([data-ro-hit]) > .ro-xray {
 
 /* ---------- dim ---------- */
 
-/* Dimming filters the tile's own children, never the anchor, so our readouts
+/* Dimming filters the tile's own children, never the anchor, so our numbers
    stay crisp on top of a darkened thumbnail. */
 a[data-ro-tile] > :not(.ro-xray):not(.ro-badge) {
-  transition: filter 160ms cubic-bezier(0.2, 0, 0, 1);
+  transition: filter 220ms cubic-bezier(0.2, 0, 0, 1);
 }
 
 html[data-ro-dim] a[data-ro-tile]:not([data-ro-tier]) > :not(.ro-xray),
 html[data-ro-reveal] a[data-ro-tile]:not([data-ro-tier]) > :not(.ro-xray) {
-  filter: grayscale(1) brightness(0.42) !important;
+  filter: grayscale(0.85) brightness(0.45) !important;
 }
 
 html[data-ro-reveal] a[data-ro-tile]:not([data-ro-tier]) > :not(.ro-xray) {
-  transition-duration: 120ms !important;
+  transition-duration: 140ms !important;
+}
+
+/* The hunt is over: the dim lifts a little slower than it fell. */
+html[data-ro-reveal="release"]:not([data-ro-dim]) a[data-ro-tile]:not([data-ro-tier]) > :not(.ro-xray) {
+  filter: none !important;
+  transition-duration: 420ms !important;
 }
 
 html[data-ro-dim]:not([data-ro-reveal]) a[data-ro-tile]:not([data-ro-tier]):hover > *,
@@ -137,83 +238,326 @@ html[data-ro-dim] a[data-ro-tile][data-ro-focus] > * {
   filter: none !important;
 }
 
-/* ---------- the reveal ---------- */
+/* ---------- the reveal: the hunt ---------- */
 
-/* Outliers in view wait, unmarked, until the sweep reaches them. */
+/* Outliers in view wait, unmarked, until the ripple reaches them. */
 a[data-ro-wait]::after,
 a[data-ro-wait] > .ro-badge {
   visibility: hidden !important;
 }
 
-/* Lock on: the frame closes in from oversized, hard and fast. */
-html[data-ro-reveal] a[data-ro-tier][data-ro-hit]::after {
-  animation: ro-lock 220ms cubic-bezier(0.05, 0.7, 0.1, 1) both !important;
-}
-
-html[data-ro-reveal] a[data-ro-tier][data-ro-hit] > .ro-badge {
-  animation: ro-wipe 140ms cubic-bezier(0.2, 0, 0, 1) both !important;
-}
-
-/* Readouts type on in four steps as the line passes. */
+/* Ordinary tile: the number pops up, overshoots, shakes off the hit, settles. */
 html[data-ro-reveal] a[data-ro-tile][data-ro-hit]:not([data-ro-tier]) > .ro-xray {
-  animation: ro-wipe 120ms steps(4, end) both !important;
+  animation: ro-pop 460ms linear both;
 }
 
-@keyframes ro-lock {
-  0% { transform: scale(1.14); opacity: 0; }
-  1% { opacity: 1; }
-  100% { transform: scale(1); opacity: 1; }
+/* Notable: the same, heavier. */
+html[data-ro-reveal] a[data-ro-tier="notable"][data-ro-hit] > .ro-badge {
+  animation: ro-pop 520ms linear both;
 }
 
-@keyframes ro-wipe {
-  from { clip-path: inset(0 100% 0 0); }
-  to { clip-path: inset(0 0 0 0); }
+/* Critical: slams in from oversized, bounces, shakes, lands. */
+html[data-ro-reveal] a[data-ro-tier="viral"][data-ro-hit] > .ro-badge {
+  animation: ro-slam 620ms linear both;
+}
+html[data-ro-reveal] a[data-ro-tier="viral"][data-ro-hit] > .ro-badge > .ro-burst {
+  animation: ro-burst 700ms cubic-bezier(0.1, 0.8, 0.2, 1) both;
 }
 
-/* The scanline: fixed, never intercepts input, removed when the sweep ends. */
-.ro-scanline {
-  all: initial !important;
-  position: fixed !important;
-  left: 0 !important;
-  top: 0 !important;
-  width: 100% !important;
-  height: 2px !important;
-  background: #9EFF00 !important;
-  z-index: 2147482000 !important;
-  pointer-events: none !important;
-  will-change: transform !important;
+/* The frame snaps on with the hit. */
+html[data-ro-reveal] a[data-ro-tier][data-ro-hit]::after {
+  animation: ro-snap 300ms cubic-bezier(0.1, 0.75, 0.15, 1) both, ro-gold 7s linear infinite;
+}
+
+/* Release: plain numbers float up and fade, unless x-ray keeps them. */
+html[data-ro-reveal="release"]:not([data-ro-xray]) a[data-ro-tile][data-ro-hit]:not([data-ro-tier]) > .ro-xray {
+  animation: ro-float-out 520ms cubic-bezier(0.55, 0, 0.9, 0.35) both;
+}
+
+@keyframes ro-pop {
+  0% { opacity: 0; transform: translateY(16px) scale(0.35); animation-timing-function: cubic-bezier(0.1, 0.75, 0.3, 1); }
+  26% { opacity: 1; transform: translateY(-9px) scale(1.28); animation-timing-function: cubic-bezier(0.4, 0, 0.6, 1); }
+  44% { transform: translateY(1px) scale(0.93); }
+  56% { transform: translate(-3px, 0) scale(1.03); }
+  66% { transform: translate(3px, 0) scale(1); }
+  76% { transform: translate(-2px, 0); }
+  86% { transform: translate(1px, 0); }
+  100% { opacity: 1; transform: none; }
+}
+
+@keyframes ro-slam {
+  0% { opacity: 0; transform: scale(2.9) rotate(-6deg); animation-timing-function: cubic-bezier(0.6, 0, 0.9, 0.4); }
+  6% { opacity: 1; }
+  20% { transform: scale(0.8) rotate(0deg); animation-timing-function: cubic-bezier(0.2, 0.7, 0.4, 1); }
+  36% { transform: scale(1.16); animation-timing-function: cubic-bezier(0.4, 0, 0.6, 1); }
+  50% { transform: translate(3px, 1px) scale(0.95); }
+  60% { transform: translate(-3px, -1px) scale(1.04); }
+  70% { transform: translate(2px, 0) scale(1); }
+  80% { transform: translate(-1px, 0); }
+  100% { opacity: 1; transform: none; }
+}
+
+@keyframes ro-burst {
+  0% { transform: scale(0) rotate(-40deg); opacity: 0; }
+  12% { opacity: 1; }
+  40% { transform: scale(1.35) rotate(8deg); }
+  100% { transform: scale(1) rotate(0deg); opacity: 1; }
+}
+
+@keyframes ro-snap {
+  0% { transform: scale(1.12); opacity: 0; filter: brightness(2.2); }
+  8% { opacity: 1; }
+  100% { transform: scale(1); opacity: 1; filter: none; }
+}
+
+@keyframes ro-float-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateY(-26px); }
+}
+
+/* Effects layer: one fixed layer made at reveal start, removed at the end.
+   Custom elements, so no page rule can target them by tag or class. Each
+   effect is placed and timed once with inline custom properties. */
+ro-fx-layer {
+  all: initial;
+  position: fixed;
+  inset: 0;
+  z-index: 2147482000;
+  pointer-events: none;
+  overflow: hidden;
+  contain: strict;
+}
+
+ro-fx {
+  all: initial;
+  position: absolute;
+  display: block;
+  pointer-events: none;
+  box-sizing: border-box;
+  left: var(--x, 0px);
+  top: var(--y, 0px);
+  width: var(--w, 0px);
+  height: var(--h, 0px);
+  animation-delay: var(--d, 0ms);
+  animation-fill-mode: both;
+  will-change: transform, opacity;
+}
+
+/* A white flash over the tile that was hit. */
+ro-fx[data-k="flash"] {
+  background: radial-gradient(ellipse at 50% 45%, rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0.35) 70%);
+  animation-name: ro-fx-flash;
+  animation-duration: 200ms;
+  animation-timing-function: cubic-bezier(0.2, 0, 0.6, 1);
+}
+ro-fx[data-k="flash"][data-big] {
+  background: radial-gradient(ellipse at 30% 20%, rgba(255, 250, 225, 1), rgba(255, 214, 120, 0.55) 75%);
+  animation-duration: 300ms;
+}
+
+@keyframes ro-fx-flash {
+  0% { opacity: 0; }
+  15% { opacity: 0.75; }
+  100% { opacity: 0; }
+}
+
+/* The slash: a bright blade that cuts across the tile, then thins out. */
+ro-fx[data-k="slash"] {
+  height: 9px;
+  margin-top: -4.5px;
+  border-radius: 9px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0), #fff 22%, #fff 78%, rgba(255, 255, 255, 0));
+  box-shadow: 0 0 10px 2px rgba(190, 225, 255, 0.9), 0 0 2px 1px rgba(23, 41, 77, 0.6);
+  transform-origin: 0% 50%;
+  animation-name: ro-fx-slash;
+  animation-duration: 230ms;
+  animation-timing-function: linear;
+}
+ro-fx[data-k="slash"][data-big] {
+  height: 13px;
+  margin-top: -6.5px;
+  box-shadow: 0 0 16px 4px rgba(255, 140, 220, 0.9), 0 0 2px 1px rgba(61, 10, 58, 0.7);
+}
+
+@keyframes ro-fx-slash {
+  0% { opacity: 1; transform: rotate(var(--r)) scaleX(0) scaleY(1); animation-timing-function: cubic-bezier(0.2, 0.7, 0.3, 1); }
+  45% { opacity: 1; transform: rotate(var(--r)) scaleX(1) scaleY(1); animation-timing-function: cubic-bezier(0.55, 0, 0.9, 0.35); }
+  100% { opacity: 0; transform: rotate(var(--r)) scaleX(1) scaleY(0); }
+}
+
+/* Impact ring on a critical hit. */
+ro-fx[data-k="ring"] {
+  border-radius: 50%;
+  border: 5px solid #FFE6F8;
+  box-shadow: 0 0 0 2px rgba(61, 10, 58, 0.6), 0 0 18px rgba(255, 92, 200, 0.8), inset 0 0 12px rgba(255, 92, 200, 0.7);
+  animation-name: ro-fx-ring;
+  animation-duration: 420ms;
+  animation-timing-function: cubic-bezier(0.1, 0.75, 0.3, 1);
+}
+
+@keyframes ro-fx-ring {
+  0% { opacity: 1; transform: scale(0.15); }
+  70% { opacity: 0.9; }
+  100% { opacity: 0; transform: scale(1.5); border-width: 1px; }
+}
+
+/* Sparkles: burst outward fast, then fall and fade. */
+ro-fx[data-k="spark"] {
+  background: var(--c, #FFF06A);
+  clip-path: polygon(50% 0%, 61% 39%, 100% 50%, 61% 61%, 50% 100%, 39% 61%, 0% 50%, 39% 39%);
+  filter: drop-shadow(0 0 3px rgba(255, 255, 255, 0.9));
+  animation-name: ro-fx-spark;
+  animation-duration: 900ms;
+}
+ro-fx[data-k="spark"][data-star] {
+  clip-path: polygon(50% 2%, 62.3% 35%, 97.6% 36.5%, 70% 58.5%, 79.4% 92.5%, 50% 73%, 20.6% 92.5%, 30% 58.5%, 2.4% 36.5%, 37.7% 35%);
+}
+
+@keyframes ro-fx-spark {
+  0% { opacity: 1; transform: translate(0, 0) scale(0.2) rotate(0deg); animation-timing-function: cubic-bezier(0.1, 0.8, 0.3, 1); }
+  30% { opacity: 1; transform: translate(var(--dx), var(--dy)) scale(1) rotate(90deg); animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.5); }
+  100% { opacity: 0; transform: translate(calc(var(--dx) * 1.3), calc(var(--dy) + 90px)) scale(0.6) rotate(260deg); }
+}
+
+/* Pillar of light rising through a viral tile. */
+ro-fx[data-k="pillar"] {
+  background:
+    linear-gradient(90deg, rgba(255, 244, 190, 0) 0%, rgba(255, 240, 170, 0.55) 28%, rgba(255, 255, 245, 0.95) 50%, rgba(255, 240, 170, 0.55) 72%, rgba(255, 244, 190, 0) 100%);
+  -webkit-mask-image: linear-gradient(0deg, transparent 0%, #000 18%, #000 70%, transparent 100%);
+  mask-image: linear-gradient(0deg, transparent 0%, #000 18%, #000 70%, transparent 100%);
+  mix-blend-mode: screen;
+  transform-origin: 50% 100%;
+  animation-name: ro-fx-pillar;
+  animation-duration: 820ms;
+}
+
+@keyframes ro-fx-pillar {
+  0% { opacity: 0; transform: scaleY(0) scaleX(0.4); animation-timing-function: cubic-bezier(0.1, 0.75, 0.25, 1); }
+  10% { opacity: 1; }
+  38% { opacity: 1; transform: scaleY(1) scaleX(1); animation-timing-function: cubic-bezier(0.55, 0, 0.9, 0.35); }
+  100% { opacity: 0; transform: scaleY(1.05) scaleX(0.15); }
+}
+
+/* The finishing banner: chunky outlined arcade lettering. */
+ro-fx[data-k="banner"] {
+  left: 50%;
+  top: var(--y, 14vh);
+  width: auto;
+  height: auto;
+  isolation: isolate;
+  font-family: "Arial Rounded MT Bold", "Varela Round", "Nunito", "Arial Black", "Helvetica Neue", sans-serif;
+  font-weight: 900;
+  font-size: 62px;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  white-space: nowrap;
+  -webkit-font-smoothing: antialiased;
+  translate: -50% 0;
+  filter: drop-shadow(0 4px 0 rgba(0, 0, 0, 0.3)) drop-shadow(0 0 14px rgba(0, 0, 0, 0.35));
+  animation-name: ro-fx-banner;
+  animation-duration: 1150ms;
+  animation-timing-function: linear;
+}
+ro-fx[data-k="banner"]::before {
+  content: attr(data-t);
+  position: relative;
+  z-index: 1;
+  display: block;
+  color: transparent;
+  background-image: linear-gradient(180deg, #FFFCC8 12%, #FFF06A 34%, #FFB833 60%, #FF8A1E 86%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-stroke: 1.5px rgba(255, 252, 220, 0.9);
+}
+ro-fx[data-k="banner"]::after {
+  content: attr(data-t);
+  position: absolute;
+  z-index: -1;
+  left: 0;
+  top: 0;
+  color: #5A1E00;
+  -webkit-text-stroke: 14px #5A1E00;
+}
+ro-fx[data-k="banner"][data-quiet] {
+  font-size: 40px;
+  animation-name: ro-fx-banner-quiet;
+}
+ro-fx[data-k="banner"][data-quiet]::before {
+  background-image: linear-gradient(180deg, #FFFFFF 30%, #C9D8EE 85%);
+}
+ro-fx[data-k="banner"][data-quiet]::after {
+  color: #17294D;
+  -webkit-text-stroke: 10px #17294D;
+}
+
+@keyframes ro-fx-banner {
+  0% { opacity: 0; transform: scale(0.3); animation-timing-function: cubic-bezier(0.1, 0.8, 0.3, 1); }
+  6% { opacity: 1; }
+  16% { transform: scale(1.16); animation-timing-function: cubic-bezier(0.4, 0, 0.6, 1); }
+  26% { transform: scale(0.95); }
+  34% { transform: scale(1.02); }
+  42% { transform: scale(1); animation-timing-function: linear; }
+  80% { opacity: 1; transform: translateY(0); animation-timing-function: cubic-bezier(0.55, 0, 0.9, 0.35); }
+  100% { opacity: 0; transform: translateY(-22px); }
+}
+
+@keyframes ro-fx-banner-quiet {
+  0% { opacity: 0; transform: translateY(10px); animation-timing-function: cubic-bezier(0.1, 0.75, 0.25, 1); }
+  16% { opacity: 1; transform: none; }
+  80% { opacity: 1; transform: none; animation-timing-function: cubic-bezier(0.55, 0, 0.9, 0.35); }
+  100% { opacity: 0; transform: translateY(-14px); }
+}
+
+/* Light behind the banner: a soft horizontal beam with a bright core. */
+ro-fx[data-k="glow"] {
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(255, 250, 220, 0.95), rgba(255, 220, 120, 0.55) 45%, rgba(255, 200, 80, 0) 100%);
+  animation-name: ro-fx-glow;
+  animation-duration: 1150ms;
+}
+
+@keyframes ro-fx-glow {
+  0% { opacity: 0; transform: scale(0.2, 0.6); animation-timing-function: cubic-bezier(0.1, 0.8, 0.3, 1); }
+  18% { opacity: 1; transform: scale(1, 1); }
+  75% { opacity: 0.85; }
+  100% { opacity: 0; transform: scale(1.1, 0.4); }
 }
 
 /* ---------- focus and locate ---------- */
 
-/* Hovering a row in the panel frames its tile in off-white, inside the tier
-   frame so the tier colour stays visible, under the tab. */
+/* Hovering a row in the panel targets its tile: four white corner brackets
+   with a dark keyline, like a selected target, inside the tier frame. */
 a[data-ro-focus]::before,
 a.ro-flash::before {
   content: "" !important;
   position: absolute !important;
-  inset: 0 !important;
+  inset: 8px !important;
   z-index: 4 !important;
   pointer-events: none !important;
   box-sizing: border-box !important;
-  border: 5px solid #F2EDE4 !important;
-  outline: 1px solid #16150F !important;
-  outline-offset: -6px !important;
+  border: 40px solid transparent !important;
+  border-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='80' viewBox='0 0 80 80'%3E%3Cg fill='none' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 33V5H33M47 5H75V33M75 47V75H47M33 75H5V47' stroke='%2317294D' stroke-width='10'/%3E%3Cpath d='M5 33V5H33M47 5H75V33M75 47V75H47M33 75H5V47' stroke='%23FFFFFF' stroke-width='5'/%3E%3C/g%3E%3C/svg%3E") 40 / 40px !important;
+  animation: ro-target 900ms cubic-bezier(0.4, 0, 0.6, 1) infinite alternate;
 }
 
 a[data-ro-tier="viral"][data-ro-focus]::before,
 a[data-ro-tier="viral"].ro-flash::before {
-  inset: 5px !important;
+  inset: 12px !important;
 }
 
-a[data-ro-tier="notable"][data-ro-focus]::before,
-a[data-ro-tier="notable"].ro-flash::before {
-  inset: 3px !important;
+@keyframes ro-target {
+  from { transform: scale(1); }
+  to { transform: scale(0.965); }
 }
 
-/* Locate: the same frame blinks twice, then holds. */
+/* Locate: the brackets lock on from wide, blink twice, then hold. */
 a.ro-flash::before {
-  animation: ro-blink 300ms steps(1, end) 4 !important;
+  animation: ro-lock 260ms cubic-bezier(0.1, 0.75, 0.25, 1) both, ro-blink 260ms steps(1, end) 260ms 4 !important;
+}
+
+@keyframes ro-lock {
+  from { transform: scale(1.25); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
 }
 
 @keyframes ro-blink {
@@ -221,12 +565,18 @@ a.ro-flash::before {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  a[data-ro-tier]::after,
+  a[data-ro-focus]::before,
   a.ro-flash::before,
   html[data-ro-reveal] a[data-ro-tile] > *,
+  html[data-ro-reveal] a[data-ro-tile] > * > *,
   html[data-ro-reveal] a[data-ro-tier]::after {
     animation: none !important;
   }
   a[data-ro-tile] > :not(.ro-xray):not(.ro-badge) {
     transition: none !important;
+  }
+  ro-fx-layer {
+    display: none !important;
   }
 }

@@ -10,14 +10,13 @@
   const USER_RE = /^[A-Za-z0-9._]{1,30}$/;
   const DEBOUNCE_MS = 350;
   const ROLL_MS = 520;
-  const CURSOR = '▍'; // ▍
 
   // Strip: log x axis from 0.1x to at least 40x.
   const STRIP_LO = 0.1;
   const STRIP_HI_MIN = 40;
 
-  // Matches highlight.js so the panel moves in time with the grid sweep.
-  const DEFAULT_TIMING = { sweepStart: 120, sweepMs: 860 };
+  // Matches highlight.js so the panel moves in time with the grid's ripple.
+  const DEFAULT_TIMING = { sweepStart: 160, sweepMs: 900 };
 
   const LIMITS = {
     scanTarget: { min: 12, max: 600, step: 12, integer: true },
@@ -154,6 +153,14 @@
         t0 = performance.now();
         if (!raf) raf = requestAnimationFrame(frame);
       },
+      // Roll up from zero to the current value (the reveal).
+      replay() {
+        if (target === null || reducedMotion() || !node.isConnected) return;
+        from = 0;
+        shown = 0;
+        t0 = performance.now();
+        if (!raf) raf = requestAnimationFrame(frame);
+      },
       stop() {
         if (raf) cancelAnimationFrame(raf);
         raf = 0;
@@ -163,28 +170,53 @@
 
   // ---------- stylesheet ----------
 
+  // A homage to classic 2D MMO game windows: glossy blue title bar, navy
+  // border, pale blue-grey body, recessed wells, orange glossy buttons, an
+  // EXP bar, dark navy tooltips with rarity colours. Drawn in CSS only.
+  const SVG_CHECK = "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='%237A3A06' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E\")";
+
   const CSS = `
 :host { all: initial; }
-*, *::before, *::after { box-sizing: border-box; border-radius: 0; }
+*, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
 
 .root {
-  /* Brand palette. Lime is a signal (viral tier, live state), not an accent.
-     The grid marks in content.css use the same values. */
-  --ground: #16150F;
-  --line: #3A382F;
-  --ink: #F2EDE4;
-  --muted: #736E62;
-  --accent: #B4523A;
-  --signal: #9EFF00;
-  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  --display: "Bricolage Grotesque", "Helvetica Neue", Arial, sans-serif;
-  --sans: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  /* Window chrome. The grid marks in content.css use the same values. */
+  --bar-hi: #8CC2F7;
+  --bar: #74AEEF;
+  --bar-mid: #4C86D4;
+  --bar-lo: #2F62B0;
+  --edge: #17294D;
+  --body: #EAF1FA;
+  --well: #CFDCEC;
+  --well-line: #93A9C6;
+  --ink: #27324A;
+  --ink-strong: #17294D;
+  --muted: #52617E;
+  --btn-hi: #FFD978;
+  --btn: #FFC24D;
+  --btn-lo: #F0791A;
+  --btn-edge: #96450A;
+  --exp-hi: #F2EE4A;
+  --exp-lo: #B4D41C;
+  --tip: rgba(10, 18, 46, 0.92);
+  --rare: #5CC8FF;
+  --unique: #FFC93C;
+  --dmg-hi: #FFF06A;
+  --dmg-lo: #FF8A1E;
+  --dmg-edge: #5A1E00;
+  --crit-hi: #FF7ADC;
+  --crit-lo: #C2125F;
+  --crit-edge: #3D0A3A;
+  --ui: Tahoma, Verdana, "Segoe UI", Arial, sans-serif;
+  --round: "Arial Rounded MT Bold", "Varela Round", "Nunito", "Arial Black", "Helvetica Neue", sans-serif;
+  /* Small white text with a 1px dark outline, like window titles. */
+  --outline-dark: 1px 0 0 var(--edge), -1px 0 0 var(--edge), 0 1px 0 var(--edge), 0 -1px 0 var(--edge), 1px 1px 0 var(--edge), -1px 1px 0 var(--edge), 1px -1px 0 var(--edge), -1px -1px 0 var(--edge);
+  --outline-brown: 1px 0 0 #7A3A06, -1px 0 0 #7A3A06, 0 1px 0 #7A3A06, 0 -1px 0 #7A3A06, 1px 1px 0 #7A3A06, -1px 1px 0 #7A3A06, 1px -1px 0 #7A3A06, -1px -1px 0 #7A3A06;
 
-  font: 400 12px/1.4 var(--mono);
+  font: 400 12px/1.35 var(--ui);
   color: var(--ink);
   font-variant-numeric: tabular-nums;
-  font-feature-settings: "tnum" 1;
   -webkit-font-smoothing: antialiased;
   text-align: left;
 }
@@ -192,224 +224,395 @@
 button, input, a { font: inherit; color: inherit; letter-spacing: inherit; }
 button { cursor: pointer; }
 :focus { outline: none; }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.lbl { color: var(--muted); letter-spacing: 0.06em; }
-.cur { color: var(--signal); font-weight: 400; letter-spacing: 0; }
-.blink { animation: ro-blink 1s steps(1, end) infinite; }
-@keyframes ro-blink { 50% { opacity: 0; } }
+:focus-visible { outline: 2px solid var(--edge); outline-offset: 2px; }
 
-/* ----- profile card ----- */
-.card {
-  width: 300px;
-  background: var(--ground);
-  border: 1px solid var(--line);
-  border-top: 3px solid var(--signal);
-  padding: 14px 16px 12px;
+/* ----- window ----- */
+.win {
+  background: var(--body);
+  border: 2px solid var(--edge);
+  border-radius: 9px;
+  overflow: hidden;
+  box-shadow: 0 8px 22px rgba(10, 18, 46, 0.38), 0 2px 0 rgba(10, 18, 46, 0.25);
 }
-.card .brand { margin-bottom: 10px; }
-.card p { margin: 0 0 6px; font: 400 13px/1.45 var(--sans); color: var(--ink); overflow-wrap: anywhere; }
-.card a {
-  display: inline-flex; align-items: center; min-height: 28px;
-  color: var(--accent); text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px;
+.head {
+  flex: none;
+  display: flex; align-items: center; gap: 8px;
+  height: 34px; padding: 0 3px 0 10px;
+  background: linear-gradient(180deg, var(--bar-hi) 0%, var(--bar) 46%, var(--bar-mid) 54%, var(--bar-lo) 100%);
+  border-bottom: 1px solid var(--edge);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), inset 0 -1px 0 rgba(255, 255, 255, 0.18);
 }
-.card a:hover { color: var(--ink); }
+.head :focus-visible { outline-color: #fff; }
+.brand { display: flex; align-items: center; gap: 7px; white-space: nowrap; min-width: 0; flex: 1; }
+.title { font: 700 13px/1 var(--ui); color: #fff; text-shadow: var(--outline-dark); letter-spacing: 0.01em; }
+.user {
+  font: 700 11px/1 var(--ui); color: #E3F0FF; text-shadow: var(--outline-dark);
+  min-width: 0; overflow: hidden; text-overflow: ellipsis;
+}
+/* A small gold star, the window's icon. */
+.gem {
+  flex: none; width: 15px; height: 15px;
+  background: linear-gradient(180deg, #FFF6B0 0%, var(--unique) 45%, #E08A00 100%);
+  clip-path: polygon(50% 2%, 62.3% 35%, 97.6% 36.5%, 70% 58.5%, 79.4% 92.5%, 50% 73%, 20.6% 92.5%, 30% 58.5%, 2.4% 36.5%, 37.7% 35%);
+  filter: drop-shadow(0 0 0.5px var(--edge));
+}
+.gem.live { animation: ro-twinkle 900ms cubic-bezier(0.4, 0, 0.6, 1) infinite alternate; }
+@keyframes ro-twinkle { from { transform: scale(1) rotate(0deg); } to { transform: scale(0.8) rotate(18deg); filter: brightness(1.3); } }
 
-/* ----- collapsed tab ----- */
-.pill {
-  display: inline-flex; align-items: center; gap: 8px;
-  min-height: 34px; padding: 0 14px 0 12px;
-  background: var(--ground); border: 1px solid var(--line);
-  font: 400 12px/1 var(--mono); letter-spacing: 0.06em; color: var(--ink);
+/* Square window button (minimise), 28px hit area around an 18px face. */
+.icon-btn {
+  flex: none; width: 28px; height: 28px; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: transparent; border: 0;
 }
-.pill:hover { border-color: var(--accent); }
-.pill[data-zero] .cur { color: var(--muted); }
+.icon-btn::before {
+  content: ""; width: 18px; height: 18px; border-radius: 3px;
+  border: 1px solid var(--edge);
+  background:
+    linear-gradient(var(--edge), var(--edge)) 50% 11px / 8px 2px no-repeat,
+    linear-gradient(180deg, #FFFFFF 0%, #DDE8F6 50%, #B9CBE4 51%, #CFDDF0 100%);
+  box-shadow: inset 0 1px 0 #fff;
+}
+.icon-btn:hover::before { filter: brightness(1.06); border-color: #0B1730; }
+.icon-btn:active::before { transform: translateY(1px); }
 
-/* ----- full panel ----- */
-.panel { width: 340px; display: flex; flex-direction: column; max-height: min(88vh, 780px); }
-.rule { flex: none; height: 3px; background: var(--signal); }
 .body {
   flex: 1 1 auto; min-height: 0;
-  display: flex; flex-direction: column;
-  background: var(--ground);
-  border: 1px solid var(--line); border-top: 0;
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 9px 10px 10px;
   overflow: hidden auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin; scrollbar-color: var(--line) transparent;
+  scrollbar-width: thin; scrollbar-color: var(--well-line) transparent;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
 }
-.sec { flex: none; border-bottom: 1px solid var(--line); }
+.body > * { flex: none; }
 
-.head { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 16px; }
-.brand { display: flex; align-items: baseline; gap: 0; white-space: nowrap; min-width: 0; flex: 1; letter-spacing: 0.02em; }
-.brand .cur { margin: 0 8px 0 1px; }
-.user { color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.icon-btn {
-  flex: none; width: 32px; height: 32px;
-  display: inline-flex; align-items: center; justify-content: center;
-  background: transparent; border: 0; color: var(--muted); font-size: 14px;
+/* A recessed well. */
+.well {
+  background: var(--well);
+  border: 1px solid var(--well-line);
+  border-radius: 5px;
+  box-shadow: inset 0 1px 2px rgba(23, 41, 77, 0.28), inset 0 -1px 0 rgba(255, 255, 255, 0.55);
 }
-.icon-btn:hover { color: var(--accent); }
 
-/* stats: the median is the one big figure */
-.stats { padding: 14px 16px 14px; }
-.hero {
-  display: block; margin: 8px 0 14px;
-  font: 800 56px/0.86 var(--display);
-  letter-spacing: -0.03em;
-  color: var(--ink);
-  white-space: nowrap;
+/* ----- profile card ----- */
+.card { width: 300px; }
+.card .body { gap: 10px; padding: 12px 12px 12px; }
+.card p { margin: 0; font: 400 12.5px/1.45 var(--ui); color: var(--ink); overflow-wrap: anywhere; }
+.card a.btn { align-self: flex-start; text-decoration: none; }
+
+/* ----- collapsed chip: a quest notifier ----- */
+.pill {
+  display: inline-flex; align-items: center; gap: 7px;
+  min-height: 34px; padding: 0 14px 0 10px;
+  border: 2px solid var(--edge); border-radius: 17px;
+  background: linear-gradient(180deg, var(--bar-hi) 0%, var(--bar) 46%, var(--bar-mid) 54%, var(--bar-lo) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 0 0 2px rgba(255, 201, 60, 0.85), 0 0 14px 3px rgba(255, 214, 90, 0.7), 0 4px 10px rgba(10, 18, 46, 0.35);
+  font: 700 12px/1 var(--ui); color: #fff; text-shadow: var(--outline-dark);
+  animation: ro-glow 1.8s cubic-bezier(0.4, 0, 0.6, 1) infinite alternate;
 }
-.ledger { display: flex; gap: 22px; margin: 0; }
-.ledger > div { display: flex; gap: 7px; align-items: baseline; }
-.ledger dt { margin: 0; }
-.ledger dd { margin: 0; color: var(--ink); }
+.pill:hover { filter: brightness(1.08); }
+.pill:active { transform: translateY(1px); }
+.pill:focus-visible { outline-color: var(--edge); outline-offset: 3px; }
+.pill[data-zero] { animation: none; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 4px 10px rgba(10, 18, 46, 0.35); }
+.pill[data-zero] .gem { filter: grayscale(1) brightness(1.4) drop-shadow(0 0 0.5px var(--edge)); }
+@keyframes ro-glow {
+  from { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 0 0 2px rgba(255, 201, 60, 0.85), 0 0 8px 1px rgba(255, 214, 90, 0.5), 0 4px 10px rgba(10, 18, 46, 0.35); }
+  to { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 0 0 2px rgba(255, 201, 60, 0.95), 0 0 16px 4px rgba(255, 214, 90, 0.8), 0 4px 10px rgba(10, 18, 46, 0.35); }
+}
 
-/* distribution strip */
-.strip { padding: 14px 16px 8px; }
-.plot { position: relative; height: 40px; border-bottom: 1px solid var(--line); }
-.plot .mark { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--line); }
+/* ----- full panel ----- */
+.panel { width: 340px; display: flex; flex-direction: column; max-height: min(88vh, 800px); }
+
+/* stat window */
+.stats { padding: 3px 9px 8px; }
+.stats dl { margin: 0; }
+.stat {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
+  padding: 4px 0; border-bottom: 1px solid rgba(147, 169, 198, 0.7);
+}
+.stat dt { margin: 0; font-weight: 700; color: #3E4D6C; }
+.stat dd { margin: 0; font-weight: 700; color: var(--ink-strong); }
+.stat.hero { align-items: center; padding: 6px 0 7px; }
+.stat.hero dt { display: flex; flex-direction: column; gap: 2px; }
+.stat.hero dt small { font: 400 10.5px/1 var(--ui); color: var(--muted); }
+.stat.hero dd {
+  font: 900 30px/1 var(--round); letter-spacing: -0.03em; white-space: nowrap;
+  color: var(--ink-strong); text-shadow: 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+/* EXP bar: reels scanned toward the scan target. */
+.exp { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+.exp-tag {
+  flex: none; padding: 3px 4px 2px; border-radius: 3px;
+  background: var(--edge); color: #FFF06A;
+  font: 700 10px/1 var(--ui); letter-spacing: 0.03em;
+}
+.track {
+  position: relative; flex: 1; height: 17px;
+  background: linear-gradient(180deg, #121A33, #26304F);
+  border: 1px solid #0B1226; border-radius: 4px;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.6), 0 1px 0 rgba(255, 255, 255, 0.6);
+  overflow: hidden;
+}
+.track > i {
+  position: absolute; left: 0; top: 0; bottom: 0; width: 0;
+  background: linear-gradient(180deg, #FCFAB0 0%, var(--exp-hi) 35%, #D7E33A 60%, var(--exp-lo) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), 1px 0 0 rgba(0, 0, 0, 0.35);
+  border-radius: 3px 0 0 3px;
+  transition: width 300ms cubic-bezier(0.2, 0, 0, 1);
+}
+.track > span {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  font: 700 10.5px/1 var(--ui); color: #fff; text-shadow: var(--outline-dark); white-space: nowrap;
+}
+.stats.filling .track > i { animation: ro-fill 900ms cubic-bezier(0.25, 0.8, 0.3, 1) both; animation-delay: var(--d, 0ms); }
+@keyframes ro-fill { from { width: 0; } }
+
+/* the rule, in one or two lines */
+.rules { display: grid; gap: 4px; margin: 0; padding: 0 2px; list-style: none; }
+.rules li { display: flex; align-items: center; gap: 8px; color: var(--ink); }
+.rules li b { color: var(--ink-strong); }
+.rules .dmg { min-width: 38px; }
+
+/* Damage numbers in the panel: the element's own text stays (transparent)
+   for layout and screen readers; ::before is the thick outline and ::after
+   the gradient fill with a light rim, both drawn from data-x. */
+.dmg {
+  position: relative; display: inline-block; isolation: isolate;
+  font: 900 16px/1 var(--round); letter-spacing: -0.035em; white-space: nowrap;
+  color: transparent;
+  padding: 3px 3px 2px;
+  --fill: linear-gradient(180deg, #FFFDD8 14%, var(--dmg-hi) 34%, #FFC23A 54%, var(--dmg-lo) 74%, #E8600C 88%);
+  --edge-c: var(--dmg-edge);
+}
+.dmg::before, .dmg::after {
+  content: attr(data-x); position: absolute; left: 3px; top: 3px;
+}
+.dmg::before { z-index: -1; color: var(--edge-c); -webkit-text-stroke: 4px var(--edge-c); }
+.dmg::after {
+  z-index: 1; color: transparent;
+  background-image: var(--fill); -webkit-background-clip: text; background-clip: text;
+  -webkit-text-stroke: 0.6px rgba(255, 252, 220, 0.85);
+}
+.dmg.crit {
+  --fill: linear-gradient(180deg, #FFEAF9 14%, var(--crit-hi) 34%, #F03A9A 54%, var(--crit-lo) 74%, #8C0A4A 88%);
+  --edge-c: var(--crit-edge);
+}
+
+/* minimap: the distribution strip in a dark well */
+.strip {
+  padding: 6px 8px 3px;
+  background: linear-gradient(180deg, #13224A 0%, #0D1834 100%);
+  border: 1px solid var(--edge); border-radius: 5px;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.6), 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+.plot { position: relative; height: 42px; border-bottom: 1px solid rgba(147, 169, 198, 0.45); }
+.plot .mark { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px dashed rgba(200, 216, 240, 0.35); }
 .plot .t {
-  position: absolute; bottom: 0; width: 1px; height: 12px;
-  background: var(--muted); opacity: 0.55;
+  position: absolute; bottom: 0; width: 1px; height: 10px;
+  background: #A9BCDD; opacity: 0.6;
   transform-origin: 50% 100%;
 }
-.plot .t.notable { background: var(--accent); opacity: 1; height: 22px; }
-.plot .t.viral { background: var(--signal); opacity: 1; width: 2px; height: 36px; }
-.plot .t.hot { background: var(--ink); opacity: 1; }
+.plot .t.notable { background: var(--rare); opacity: 1; width: 2px; height: 20px; box-shadow: 0 0 4px rgba(92, 200, 255, 0.7); }
+.plot .t.viral { background: linear-gradient(180deg, #FFF3A6, var(--unique)); opacity: 1; width: 2px; height: 26px; box-shadow: 0 0 5px rgba(255, 201, 60, 0.8); }
+.plot .t.viral::before {
+  content: ""; position: absolute; left: 50%; top: -11px; width: 12px; height: 12px; margin-left: -6px;
+  background: linear-gradient(180deg, #FFF8C8, var(--unique) 55%, #E08A00);
+  clip-path: polygon(50% 2%, 62.3% 35%, 97.6% 36.5%, 70% 58.5%, 79.4% 92.5%, 50% 73%, 20.6% 92.5%, 30% 58.5%, 2.4% 36.5%, 37.7% 35%);
+}
+.plot .t.hot { background: #fff; box-shadow: 0 0 6px #fff; }
+.plot .t.viral.hot::before { background: #fff; }
 .plot .hit {
-  position: absolute; top: 0; bottom: -1px; width: 16px; margin-left: -7px;
+  position: absolute; top: 0; bottom: -1px; width: 18px; margin-left: -8px;
   padding: 0; border: 0; background: transparent; z-index: 2;
 }
-.plot .hit:focus-visible { outline-offset: 0; }
-.axis { position: relative; height: 16px; margin-top: 4px; font-size: 10px; color: var(--muted); }
+.plot .hit:focus-visible { outline: 2px solid #fff; outline-offset: 0; }
+.axis { position: relative; height: 15px; margin-top: 3px; font: 700 10px/1 var(--ui); color: #C2D2EE; }
 .axis span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
-.axis span.end { transform: none; right: 0; }
-.strip.drawing .t { animation: ro-tick 180ms cubic-bezier(0.05, 0.7, 0.1, 1) both; animation-delay: var(--d, 0ms); }
+.strip.drawing .t { animation: ro-tick 240ms cubic-bezier(0.1, 0.75, 0.25, 1.4) both; animation-delay: var(--d, 0ms); }
 @keyframes ro-tick { from { transform: scaleY(0); } to { transform: scaleY(1); } }
 
 /* scan */
-.scan { padding: 12px 16px; display: grid; gap: 8px; }
-.scan-row { display: flex; gap: 10px; align-items: center; }
-.target { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); letter-spacing: 0.06em; }
+.scan { display: grid; gap: 6px; }
+.scan-row { display: flex; gap: 8px; align-items: center; }
+.target { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-weight: 700; }
 input[type="number"] {
-  width: 56px; height: 34px; padding: 0 8px;
-  background: var(--ground); color: var(--ink);
-  border: 1px solid var(--line);
-  font: 400 12px/1 var(--mono);
+  width: 54px; height: 30px; padding: 0 7px;
+  background: #fff; color: var(--ink-strong);
+  border: 1px solid #7D95B8; border-radius: 4px;
+  box-shadow: inset 0 1px 2px rgba(23, 41, 77, 0.3);
+  font: 700 12px/1 var(--ui);
   -moz-appearance: textfield; appearance: textfield;
 }
 input[type="number"]::-webkit-inner-spin-button,
 input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
-input[type="number"]:hover { border-color: var(--muted); }
-input[type="number"]:focus-visible { outline-offset: -1px; border-color: var(--accent); }
+input[type="number"]:hover { border-color: var(--edge); }
+input[type="number"]:focus-visible { outline-offset: 1px; }
 
+/* Secondary button: blue-grey gloss. */
 .btn {
-  min-height: 34px; padding: 0 14px;
-  border: 1px solid var(--line); background: transparent; color: var(--ink);
-  font: 400 12px/1 var(--mono); letter-spacing: 0.04em; white-space: nowrap;
-  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 30px; padding: 0 14px;
+  border: 1px solid #5F789E; border-radius: 15px;
+  background: linear-gradient(180deg, #FFFFFF 0%, #E6EEF8 48%, #CCDAEC 52%, #DCE6F3 100%);
+  box-shadow: inset 0 1px 0 #fff, 0 1px 0 rgba(23, 41, 77, 0.25);
+  color: var(--ink-strong); font: 700 12px/1 var(--ui); white-space: nowrap;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
 }
-.btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
-.btn:disabled { color: var(--muted); cursor: default; }
+.btn:hover:not(:disabled) { filter: brightness(1.04); border-color: var(--edge); }
+.btn:active:not(:disabled) { transform: translateY(1px); box-shadow: inset 0 1px 2px rgba(23, 41, 77, 0.25); }
+.btn:disabled { color: #8D9AB2; cursor: default; filter: saturate(0.5); }
+/* Primary: orange gloss with outlined white text. */
 .btn.primary {
-  flex: 1; justify-content: flex-start;
-  background: var(--accent); border-color: var(--accent); color: var(--ink); font-weight: 700;
+  flex: 1; min-height: 32px; border-radius: 16px;
+  border-color: var(--btn-edge);
+  background: linear-gradient(180deg, var(--btn-hi) 0%, var(--btn) 46%, #F79A2A 54%, var(--btn-lo) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), inset 0 -2px 0 rgba(150, 69, 10, 0.25), 0 1px 0 rgba(23, 41, 77, 0.3);
+  color: #fff; font-size: 13px; text-shadow: var(--outline-brown);
 }
-.btn.primary:hover:not(:disabled) { background: transparent; color: var(--accent); }
+.btn.primary:hover:not(:disabled) { filter: brightness(1.07); border-color: #7A3A06; }
+.btn.primary:active:not(:disabled) { box-shadow: inset 0 1px 3px rgba(122, 58, 6, 0.5); }
 
-.run { display: grid; grid-template-columns: 1fr auto; column-gap: 14px; row-gap: 9px; align-items: center; }
-.run-head { display: flex; justify-content: space-between; align-items: baseline; letter-spacing: 0.06em; }
-.run-head .lbl { color: var(--ink); }
-.track { grid-column: 1; position: relative; height: 3px; background: var(--line); }
-.track > i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--ink); transition: width 300ms cubic-bezier(0.2, 0, 0, 1); }
-.track > i::after { content: ""; position: absolute; right: -3px; top: -2px; width: 3px; height: 7px; background: var(--signal); }
-.run .btn { grid-column: 2; grid-row: 1 / span 2; }
+.run { display: flex; align-items: center; gap: 8px; }
+.run-label { flex: 1; font-weight: 700; color: var(--ink-strong); }
+.dots::after { content: ""; display: inline-block; width: 1.2em; text-align: left; animation: ro-dots 1.2s steps(1, end) infinite; }
+@keyframes ro-dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
 
-.status { margin: 0; color: var(--muted); letter-spacing: 0.04em; }
+.status { margin: 0; color: var(--muted); font-size: 11px; }
 .status:empty { display: none; }
-/* A scan that reached its target is already said by "scanned N" above and by
-   the reveal; keep it for screen readers only. */
+/* A scan that reached its target is already said by the EXP bar and by the
+   reveal; keep it for screen readers only. */
 .status.quiet { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-/* outlier list: a metrics log */
+/* outlier list: loot */
 .list {
-  flex: 1 1 auto; min-height: 96px; overflow-y: auto; overscroll-behavior: contain;
-  scrollbar-width: thin; scrollbar-color: var(--line) transparent;
-  border-bottom: 1px solid var(--line);
+  flex: 1 1 auto; min-height: 60px; overflow-y: auto; overscroll-behavior: contain;
+  scrollbar-width: thin; scrollbar-color: var(--well-line) transparent;
+  display: flex; flex-direction: column; gap: 5px;
+  margin: 0 -2px; padding: 0 2px 2px;
 }
 .group-head {
-  display: flex; align-items: baseline; gap: 8px;
-  padding: 12px 16px 8px; letter-spacing: 0.06em;
+  display: flex; align-items: center; gap: 7px;
+  padding: 5px 9px; border-radius: 5px;
+  background: var(--tip);
+  border: 1px solid #05091A;
+  box-shadow: inset 0 0 0 1px rgba(160, 190, 240, 0.28);
+  font: 700 12px/1 var(--ui); color: #fff;
 }
-.group-head .n { font-weight: 700; }
-.group-head.viral .n { color: var(--signal); }
-.group-head.notable .n { color: var(--accent); }
-.group-head .rule-text { margin-left: auto; color: var(--muted); }
-ol { list-style: none; margin: 0; padding: 0; }
+.group-head .star {
+  width: 11px; height: 11px; background: currentColor;
+  clip-path: polygon(50% 2%, 62.3% 35%, 97.6% 36.5%, 70% 58.5%, 79.4% 92.5%, 50% 73%, 20.6% 92.5%, 30% 58.5%, 2.4% 36.5%, 37.7% 35%);
+}
+.group-head.viral { color: var(--unique); }
+.group-head.notable { color: var(--rare); }
+.group-head .n { color: #fff; }
+.group-head .rule-text { margin-left: auto; font-weight: 400; font-size: 11px; color: #C7D5EE; }
+ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 
-.row { display: flex; align-items: stretch; border-top: 1px solid var(--line); }
+.row {
+  display: flex; align-items: stretch;
+  background: #F8FBFF; border: 1px solid #BCCCE2; border-radius: 5px;
+  box-shadow: 0 1px 0 rgba(23, 41, 77, 0.08);
+}
 .locate {
-  flex: 1; min-width: 0; min-height: 46px;
-  display: grid; grid-template-columns: 64px 1fr; column-gap: 8px; row-gap: 3px; align-content: center;
-  padding: 7px 0 7px 14px; border: 0; border-left: 2px solid transparent;
+  flex: 1; min-width: 0; min-height: 50px;
+  display: grid; grid-template-columns: 54px 1fr; column-gap: 9px; row-gap: 3px; align-content: center;
+  padding: 4px 0 4px 4px; border: 0; border-radius: 5px 0 0 5px;
   background: transparent; text-align: left;
 }
 .locate:focus-visible, .open:focus-visible { outline-offset: -2px; }
-.mult { grid-row: 1 / span 2; align-self: center; font-weight: 700; font-size: 15px; line-height: 1; letter-spacing: 0; }
-.row[data-tier="viral"] .mult { color: var(--signal); }
-.row[data-tier="notable"] .mult { color: var(--accent); }
-.views { color: var(--ink); font-size: 12.5px; line-height: 1.2; white-space: nowrap; }
-.views .u { color: var(--muted); }
-.pin { color: var(--muted); margin-left: 10px; letter-spacing: 0.06em; }
+/* Item slot: a recessed dark square with a light bevel, framed by rarity. */
+.slot {
+  grid-row: 1 / span 2; align-self: center;
+  width: 54px; height: 44px; border-radius: 4px;
+  display: flex; align-items: center; justify-content: center;
+  background: radial-gradient(circle at 50% 40%, #4A5264, #262B38 80%);
+  border: 2px solid #11151F;
+  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.28), inset -1px -1px 0 rgba(0, 0, 0, 0.5);
+}
+.row[data-tier="viral"] .slot { border-color: #C98A0A; box-shadow: inset 1px 1px 0 rgba(255, 240, 190, 0.5), inset -1px -1px 0 rgba(0, 0, 0, 0.5), 0 0 0 1px #4A2800; }
+.row[data-tier="notable"] .slot { border-color: #2E8FD8; box-shadow: inset 1px 1px 0 rgba(210, 240, 255, 0.45), inset -1px -1px 0 rgba(0, 0, 0, 0.5), 0 0 0 1px #0C3762; }
+.slot .dmg { font-size: 16px; letter-spacing: -0.05em; }
+.views { color: var(--ink-strong); font-size: 13px; font-weight: 700; line-height: 1.2; white-space: nowrap; }
+.views .u { color: var(--muted); font-weight: 400; font-size: 12px; }
+.pin {
+  display: inline-block; margin-left: 7px; padding: 2px 5px 1px; vertical-align: 1px;
+  font: 700 9.5px/1 var(--ui); color: var(--ink-strong);
+  background: #DCE6F3; border: 1px solid var(--well-line); border-radius: 3px;
+}
 .meta { color: var(--muted); font-size: 11px; line-height: 1.2; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
 .open {
-  flex: none; display: inline-flex; align-items: center;
-  padding: 0 16px 0 10px; color: var(--muted); text-decoration: none; letter-spacing: 0.06em;
+  flex: none; display: inline-flex; align-items: center; align-self: center;
+  min-height: 28px; margin: 0 6px 0 2px; padding: 0 9px;
+  border: 1px solid #8DA3C4; border-radius: 14px;
+  background: linear-gradient(180deg, #FFFFFF, #DCE6F3);
+  color: var(--ink-strong); font-size: 11px; font-weight: 700; text-decoration: none;
 }
-.open:hover { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
-.row:hover, .row.hot { background: rgba(180, 82, 58, 0.12); }
-.row:hover .locate, .row.hot .locate { border-left-color: var(--accent); }
-.list.stamping .row { animation: ro-stamp 260ms linear both; animation-delay: var(--d, 0ms); }
-@keyframes ro-stamp {
-  0% { clip-path: inset(0 100% 0 0); background: rgba(242, 237, 228, 0.16); }
-  35% { clip-path: inset(0 0 0 0); background: rgba(242, 237, 228, 0.16); }
-  36%, 100% { clip-path: inset(0 0 0 0); background: transparent; }
+.open:hover { border-color: var(--edge); filter: brightness(1.04); }
+.row:hover, .row.hot { background: #FFF8D6; border-color: #E2B640; box-shadow: 0 0 0 1px rgba(255, 201, 60, 0.6), 0 0 8px rgba(255, 201, 60, 0.45); }
+.list.stamping .row { animation: ro-loot 460ms linear both; animation-delay: var(--d, 0ms); }
+.list.stamping .row .slot { animation: ro-slot 460ms cubic-bezier(0.2, 0, 0.6, 1) both; animation-delay: var(--d, 0ms); }
+@keyframes ro-loot {
+  0% { opacity: 0; transform: translateY(-22px) scale(0.96); animation-timing-function: cubic-bezier(0.55, 0, 0.9, 0.4); }
+  10% { opacity: 1; }
+  38% { transform: translateY(3px) scale(1, 0.96); animation-timing-function: cubic-bezier(0.2, 0.7, 0.4, 1); }
+  56% { transform: translateY(-4px) scale(1); animation-timing-function: cubic-bezier(0.5, 0, 0.8, 0.5); }
+  72% { transform: translateY(0); }
+  84% { transform: translateY(-1px); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes ro-slot {
+  0%, 36% { filter: brightness(2.4); }
+  100% { filter: none; }
 }
 
-.empty { margin: 14px 16px; color: var(--ink); font: 400 13px/1.45 var(--sans); max-width: 36ch; }
+.empty {
+  margin: 0; padding: 9px 11px;
+  font: 400 12px/1.45 var(--ui); color: #fff;
+  background: var(--tip); border: 1px solid #05091A; border-radius: 5px;
+  box-shadow: inset 0 0 0 1px rgba(160, 190, 240, 0.28);
+}
 
 /* settings */
-details { flex: none; border-bottom: 1px solid var(--line); }
+details { border: 1px solid var(--well-line); border-radius: 5px; background: #F4F8FD; }
 summary {
-  list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px;
-  min-height: 36px; padding: 0 16px; color: var(--muted); letter-spacing: 0.06em;
+  list-style: none; cursor: pointer; display: flex; align-items: center; gap: 7px;
+  min-height: 30px; padding: 0 9px; border-radius: 4px;
+  font-weight: 700; color: var(--ink-strong);
 }
 summary::-webkit-details-marker { display: none; }
-summary:hover { color: var(--ink); }
-summary .chev { display: inline-block; transition: transform 120ms cubic-bezier(0.2, 0, 0, 1); }
+summary:hover { background: #E3ECF8; }
+summary .chev {
+  width: 0; height: 0; border-style: solid; border-width: 4.5px 0 4.5px 7px;
+  border-color: transparent transparent transparent var(--ink-strong);
+  transition: transform 140ms cubic-bezier(0.2, 0, 0, 1);
+}
 details[open] summary .chev { transform: rotate(90deg); }
-.fields { padding: 2px 16px 14px; display: grid; gap: 6px; }
-.field { display: flex; align-items: center; justify-content: space-between; gap: 10px; letter-spacing: 0.04em; }
-.field .ctl { display: inline-flex; align-items: center; gap: 8px; }
-.field input[type="number"] { height: 30px; }
+.fields { margin: 0 8px 8px; padding: 5px 9px 6px; display: grid; gap: 4px; }
+.field { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-weight: 700; color: #3E4D6C; }
+.field .ctl { display: inline-flex; align-items: center; gap: 7px; font-weight: 400; }
+.field input[type="number"] { height: 28px; }
 .field .unit { color: var(--muted); min-width: 64px; }
-.check { display: flex; align-items: center; gap: 10px; min-height: 30px; cursor: pointer; font: 400 12.5px/1.3 var(--sans); }
+.check { display: flex; align-items: center; gap: 9px; min-height: 28px; cursor: pointer; font: 400 12px/1.3 var(--ui); color: var(--ink); }
 .check input {
   -webkit-appearance: none; appearance: none; flex: none;
-  width: 16px; height: 16px; margin: 0; padding: 3px;
-  border: 1px solid var(--muted); background: transparent content-box; cursor: pointer;
+  width: 18px; height: 18px; margin: 0;
+  border: 1px solid #5F789E; border-radius: 4px;
+  background: linear-gradient(180deg, #E3EBF5, #fff);
+  box-shadow: inset 0 1px 2px rgba(23, 41, 77, 0.3);
+  cursor: pointer;
 }
-.check input:checked { border-color: var(--accent); background: var(--accent) content-box; }
-.check input:focus-visible { outline-offset: 2px; }
+.check input:checked {
+  border-color: var(--btn-edge);
+  background: ${SVG_CHECK} center / 14px 14px no-repeat, linear-gradient(180deg, var(--btn-hi), var(--btn) 46%, #F79A2A 54%, var(--btn-lo));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
 
 /* footer */
-.foot { display: flex; flex: none; padding: 0 6px; }
-.link {
-  min-height: 38px; padding: 0 10px; border: 0; background: transparent;
-  color: var(--ink); letter-spacing: 0.04em; white-space: nowrap;
-}
-.link:hover:not(:disabled) { color: var(--accent); }
-.link:disabled { color: var(--muted); cursor: default; }
-.link.replay { margin-left: auto; }
+.foot { display: flex; gap: 6px; }
+.foot .btn { min-height: 28px; padding: 0 11px; font-size: 11.5px; }
+.foot .replay { margin-left: auto; }
+.foot .replay .gem { width: 12px; height: 12px; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
@@ -447,74 +650,114 @@ details[open] summary .chev { transform: rotate(90deg); }
     const root = el('div', 'root');
     shadow.appendChild(root);
 
-    function brand(withUser) {
+    // Glossy title bar: star icon, window title, optional @user, buttons.
+    function titleBar(withUser, button) {
+      const h = el('div', 'head');
       const b = el('div', 'brand');
-      b.append(el('span', null, 'reel-outliers'), el('span', 'cur', CURSOR));
+      const gem = el('span', 'gem');
+      gem.setAttribute('aria-hidden', 'true');
+      b.append(gem, el('span', 'title', 'Reel Outliers'));
       if (withUser) b.append(withUser);
-      return b;
+      h.append(b);
+      if (button) h.append(button);
+      return { h, gem };
+    }
+
+    // A damage number: the text is the gradient fill, data-x feeds the outline.
+    function setDmg(node, text, crit) {
+      setText(node, text);
+      setAttr(node, 'data-x', text);
+      node.classList.toggle('crit', !!crit);
     }
 
     // --- profile card ---
-    const card = el('div', 'card');
+    const card = el('div', 'card win');
     card.setAttribute('role', 'region');
     card.setAttribute('aria-label', 'Reel Outliers');
+    const cardBody = el('div', 'body');
     const cardText = el('p');
-    const cardLink = el('a', null, 'Go to Reels');
-    card.append(brand(null), cardText, cardLink);
+    const cardLink = el('a', 'btn primary', 'Go to Reels');
+    cardBody.append(cardText, cardLink);
+    card.append(titleBar(null, null).h, cardBody);
 
-    // --- collapsed tab ---
+    // --- collapsed chip ---
     const pill = el('button', 'pill');
     pill.type = 'button';
     pill.setAttribute('aria-label', 'Expand Reel Outliers panel');
-    const pillCur = el('span', 'cur', CURSOR);
+    const pillGem = el('span', 'gem');
+    pillGem.setAttribute('aria-hidden', 'true');
     const pillText = el('span');
-    pill.append(pillCur, pillText);
+    pill.append(pillGem, pillText);
 
     // --- full panel ---
-    const panel = el('section', 'panel');
+    const panel = el('section', 'panel win');
     panel.setAttribute('aria-label', 'Reel Outliers');
-    const body = el('div', 'body');
-    panel.append(el('div', 'rule'), body);
-
-    const head = el('div', 'head sec');
     const userEl = el('span', 'user');
-    const headBrand = brand(userEl);
-    const headCur = headBrand.querySelector('.cur');
-    const collapseBtn = el('button', 'icon-btn', '–');
+    const collapseBtn = el('button', 'icon-btn');
     collapseBtn.type = 'button';
-    collapseBtn.setAttribute('aria-label', 'Collapse panel');
-    collapseBtn.setAttribute('title', 'Collapse');
-    head.append(headBrand, collapseBtn);
+    collapseBtn.setAttribute('aria-label', 'Minimise panel');
+    collapseBtn.setAttribute('title', 'Minimise');
+    const bar0 = titleBar(userEl, collapseBtn);
+    const head = bar0.h;
+    const headGem = bar0.gem;
+    const body = el('div', 'body');
+    panel.append(head, body);
 
-    // stats
-    const stats = el('div', 'stats sec');
-    const heroLabel = el('span', 'lbl', 'typical reel');
-    const typicalVal = el('span', 'hero');
+    // stat window
+    const stats = el('div', 'stats well');
+    const dl = el('dl');
+    const typicalVal = el('dd');
     typicalVal.setAttribute('title', 'Median views of the scanned reels');
-    const ledger = el('dl', 'ledger');
     const avgVal = el('dd');
     const maxVal = el('dd');
     const countVal = el('dd');
-    const ledgerItem = (label, dd, title) => {
-      const d = el('div');
-      const dt = el('dt', 'lbl', label);
+    const statRow = (label, dd, title, hint) => {
+      const d = el('div', 'stat' + (hint ? ' hero' : ''));
+      const dt = el('dt', null, label);
+      if (hint) dt.append(el('small', null, hint));
       dt.setAttribute('title', title);
       d.append(dt, dd);
       return d;
     };
-    ledger.append(
-      ledgerItem('avg', avgVal, 'Average (mean) views'),
-      ledgerItem('top', maxVal, 'Most viewed reel'),
-      ledgerItem('scanned', countVal, 'Reels with a view count'),
+    dl.append(
+      statRow('Typical', typicalVal, 'Median views of the scanned reels', 'median views'),
+      statRow('Average', avgVal, 'Average (mean) views'),
+      statRow('Top reel', maxVal, 'Most viewed reel'),
+      statRow('Reels scanned', countVal, 'Reels with a view count'),
     );
-    stats.append(heroLabel, typicalVal, ledger);
+    const exp = el('div', 'exp');
+    const expTag = el('span', 'exp-tag', 'EXP');
+    expTag.setAttribute('aria-hidden', 'true');
+    const bar = el('div', 'track');
+    bar.setAttribute('role', 'progressbar');
+    bar.setAttribute('aria-label', 'Reels scanned toward the scan target');
+    bar.setAttribute('aria-valuemin', '0');
+    const barFill = el('i');
+    const progNum = el('span');
+    bar.append(barFill, progNum);
+    exp.append(expTag, bar);
+    stats.append(dl, exp);
     const rollTypical = makeRoller(typicalVal, fmtCount);
     const rollAvg = makeRoller(avgVal, fmtCount);
     const rollMax = makeRoller(maxVal, fmtCount);
     const rollCount = makeRoller(countVal, fmtInt);
 
-    // distribution strip
-    const strip = el('div', 'strip sec');
+    // the rule
+    const rules = el('ul', 'rules');
+    const ruleLine = (crit) => {
+      const li = el('li');
+      const chip = el('span', 'dmg');
+      chip.setAttribute('aria-hidden', 'true');
+      const text = el('span');
+      li.append(chip, text);
+      rules.append(li);
+      return { li, chip, text, crit };
+    };
+    const viralRule = ruleLine(true);
+    const notableRule = ruleLine(false);
+
+    // distribution strip (minimap)
+    const strip = el('div', 'strip');
     const plot = el('div', 'plot');
     plot.setAttribute('role', 'img');
     const axis = el('div', 'axis');
@@ -522,7 +765,7 @@ details[open] summary .chev { transform: rotate(90deg); }
     strip.append(plot, axis);
 
     // scan
-    const scan = el('div', 'scan sec');
+    const scan = el('div', 'scan');
     const scanIdle = el('div', 'scan-row');
     const scanBtn = el('button', 'btn primary');
     scanBtn.type = 'button';
@@ -532,20 +775,11 @@ details[open] summary .chev { transform: rotate(90deg); }
     scanIdle.append(scanBtn, targetLabel);
 
     const scanRun = el('div', 'run');
-    const runHead = el('div', 'run-head');
-    const runLabel = el('span', 'lbl');
-    runLabel.append(document.createTextNode('scanning '), el('span', 'cur blink', CURSOR));
-    const progNum = el('span');
-    runHead.append(runLabel, progNum);
-    const bar = el('div', 'track');
-    bar.setAttribute('role', 'progressbar');
-    bar.setAttribute('aria-label', 'Scan progress');
-    bar.setAttribute('aria-valuemin', '0');
-    const barFill = el('i');
-    bar.appendChild(barFill);
-    const stopBtn = el('button', 'btn', 'stop');
+    const runLabel = el('span', 'run-label');
+    runLabel.append(document.createTextNode('Scanning'), el('span', 'dots'));
+    const stopBtn = el('button', 'btn', 'Stop');
     stopBtn.type = 'button';
-    scanRun.append(runHead, stopBtn, bar);
+    scanRun.append(runLabel, stopBtn);
 
     const status = el('p', 'status');
     status.setAttribute('aria-live', 'polite');
@@ -555,17 +789,19 @@ details[open] summary .chev { transform: rotate(90deg); }
     // list
     const list = el('div', 'list');
     list.setAttribute('tabindex', '-1');
-    const groupHead = (tier) => {
+    const groupHead = (tier, name) => {
       const h = el('div', 'group-head ' + tier);
+      const star = el('span', 'star');
+      star.setAttribute('aria-hidden', 'true');
       const n = el('span', 'n');
       const r = el('span', 'rule-text');
-      h.append(el('span', 'lbl', tier), n, r);
+      h.append(star, el('span', null, name), n, r);
       return { h, n, r };
     };
-    const viralHead = groupHead('viral');
+    const viralHead = groupHead('viral', 'Viral');
     const viralList = el('ol');
     viralList.setAttribute('aria-label', 'Viral reels');
-    const notableHead = groupHead('notable');
+    const notableHead = groupHead('notable', 'Notable');
     const notableList = el('ol');
     notableList.setAttribute('aria-label', 'Notable reels');
     const empty = el('p', 'empty');
@@ -574,14 +810,14 @@ details[open] summary .chev { transform: rotate(90deg); }
     // settings
     const details = el('details');
     const summary = el('summary');
-    summary.append(el('span', 'chev', '>'), document.createTextNode('thresholds and display'));
-    const fields = el('div', 'fields');
+    summary.append(el('span', 'chev'), document.createTextNode('Settings'));
+    const fields = el('div', 'fields well');
     const viralInput = numberInput('viralMultiple', null);
     const notableInput = numberInput('notableMultiple', null);
     const notableUnit = el('span', 'unit');
     fields.append(
-      field('viral at', viralInput, el('span', 'unit', 'x typical')),
-      field('notable at', notableInput, notableUnit),
+      field('Viral at', viralInput, el('span', 'unit', 'x typical')),
+      field('Notable at', notableInput, notableUnit),
     );
     const dimInput = checkbox(fields, 'Dim other reels on the grid');
     const allInput = checkbox(fields, 'Show every reel’s multiple');
@@ -589,16 +825,19 @@ details[open] summary .chev { transform: rotate(90deg); }
 
     // footer
     const foot = el('div', 'foot');
-    const copyBtn = el('button', 'link', 'copy list');
+    const copyBtn = el('button', 'btn link', 'Copy list');
     copyBtn.type = 'button';
-    const csvBtn = el('button', 'link', 'export csv');
+    const csvBtn = el('button', 'btn link', 'Export CSV');
     csvBtn.type = 'button';
-    const replayBtn = el('button', 'link replay', 'replay');
+    const replayBtn = el('button', 'btn link replay');
     replayBtn.type = 'button';
-    replayBtn.setAttribute('title', 'Replay the scan reveal on the grid');
+    const replayGem = el('span', 'gem');
+    replayGem.setAttribute('aria-hidden', 'true');
+    replayBtn.append(replayGem, document.createTextNode('Replay'));
+    replayBtn.setAttribute('title', 'Replay the reveal on the grid');
     foot.append(copyBtn, csvBtn, replayBtn);
 
-    body.append(head, stats, strip, scan, list, details, foot);
+    body.append(stats, rules, strip, scan, list, details, foot);
     root.append(card, pill, panel);
     document.documentElement.appendChild(host);
 
@@ -684,7 +923,7 @@ details[open] summary .chev { transform: rotate(90deg); }
     }
 
     function syncScanLabel() {
-      setText(scanBtn, 'scan latest ' + currentTarget());
+      setText(scanBtn, 'Scan latest ' + currentTarget());
     }
 
     function syncNotableUnit() {
@@ -759,9 +998,9 @@ details[open] summary .chev { transform: rotate(90deg); }
       }
       copyBusy = false;
       if (destroyed) return;
-      setText(copyBtn, ok ? 'copied' : 'copy failed');
+      setText(copyBtn, ok ? 'Copied' : 'Copy failed');
       clearTimeout(copyResetTimer);
-      copyResetTimer = setTimeout(() => setText(copyBtn, 'copy list'), 1600);
+      copyResetTimer = setTimeout(() => setText(copyBtn, 'Copy list'), 1600);
     });
 
     csvBtn.addEventListener('click', () => {
@@ -787,16 +1026,18 @@ details[open] summary .chev { transform: rotate(90deg); }
       const locate = el('button', 'locate');
       locate.type = 'button';
       locate.setAttribute('title', 'Show on the grid');
-      const mult = el('span', 'mult');
+      const slot = el('span', 'slot');
+      const mult = el('span', 'dmg mult');
+      slot.append(mult);
       const views = el('span', 'views');
       const viewsNum = el('span');
       const pin = el('span', 'pin', 'pinned');
       views.append(viewsNum, el('span', 'u', ' views'), pin);
       const meta = el('span', 'meta');
-      locate.append(mult, views, meta);
+      locate.append(slot, views, meta);
       locate.addEventListener('click', () => call('onLocate', code));
 
-      const open = el('a', 'open', 'open');
+      const open = el('a', 'open', 'Open');
       open.target = '_blank';
       open.rel = 'noopener noreferrer';
       open.setAttribute('aria-label', 'Open reel in a new tab');
@@ -815,7 +1056,7 @@ details[open] summary .chev { transform: rotate(90deg); }
 
     function updateRow(parts, row, index) {
       setAttr(parts.li, 'data-tier', row.tier);
-      setText(parts.mult, fmtMultiple(row.multiple));
+      setDmg(parts.mult, fmtMultiple(row.multiple), row.tier === 'viral');
       setText(parts.viewsNum, fmtCount(row.views));
       show(parts.pin, !!row.pinned);
       const bits = [];
@@ -851,7 +1092,7 @@ details[open] summary .chev { transform: rotate(90deg); }
     // ---------- distribution strip ----------
 
     function stripWidth() {
-      return 306; // 340 panel - 2 border - 32 padding
+      return 298; // 340 panel - 4 border - 20 body padding - 2 well border - 16 well padding
     }
 
     // Rebuilt only when the multiples or thresholds change, so a render()
@@ -975,25 +1216,53 @@ details[open] summary .chev { transform: rotate(90deg); }
       const viralRows = outliers.filter((r) => r && r.tier === 'viral');
       const notableRows = outliers.filter((r) => r && r.tier === 'notable');
 
-      // collapsed tab
+      // collapsed chip
       const collapsed = !!s.panelCollapsed;
       show(pill, collapsed);
       show(panel, !collapsed);
       if (sc.running) setText(pillText, 'scanning ' + sc.count + ' / ' + sc.target);
       else setText(pillText, viralRows.length + ' viral');
       setAttr(pill, 'data-zero', !sc.running && viralRows.length === 0);
-      pillCur.classList.toggle('blink', !!sc.running);
+      pillGem.classList.toggle('live', !!sc.running);
       if (collapsed) return; // the rest is patched on expand (render is called again)
 
       // header
       setText(userEl, username ? '@' + username : '');
-      headCur.classList.toggle('blink', !!sc.running);
+      headGem.classList.toggle('live', !!sc.running);
 
       // stats
       rollTypical.set(a ? a.median : null);
       rollAvg.set(a ? a.mean : null);
       rollMax.set(a ? a.max : null);
       rollCount.set(a ? a.count : 0);
+
+      // EXP bar: reels scanned toward the scan target, live while scanning.
+      {
+        const target = Math.max(1, Number(sc.running ? sc.target : s.scanTarget) || 1);
+        const count = Math.max(0, Number(sc.running ? sc.count : a ? a.count : 0) || 0);
+        const shown = Math.min(count, target);
+        const pctNum = (shown / target) * 100;
+        setText(progNum, shown + ' / ' + target + ' [' + pctNum.toFixed(2) + '%]');
+        setAttr(bar, 'aria-valuemax', target);
+        setAttr(bar, 'aria-valuenow', shown);
+        const pct = pctNum.toFixed(2) + '%';
+        if (barFill.style.width !== pct) barFill.style.width = pct;
+      }
+
+      // the rule, with the view thresholds once there is a median
+      const vMul = fmtSetting(s.viralMultiple);
+      const nOn = Number(s.notableMultiple) > 0;
+      setDmg(viralRule.chip, vMul, true);
+      setText(viralRule.text, a && a.viralThreshold != null
+        ? 'Viral: ' + fmtCount(a.viralThreshold) + '+ views'
+        : 'Viral: ' + vMul + ' typical views');
+      show(notableRule.li, nOn);
+      if (nOn) {
+        setDmg(notableRule.chip, fmtSetting(s.notableMultiple), false);
+        setText(notableRule.text, a && a.notableThreshold != null
+          ? 'Notable: ' + fmtCount(a.notableThreshold) + '+ views'
+          : 'Notable: ' + fmtSetting(s.notableMultiple) + ' typical views');
+      }
 
       drawStrip(a, s);
 
@@ -1005,30 +1274,20 @@ details[open] summary .chev { transform: rotate(90deg); }
         if (targetInput.value !== t) targetInput.value = t;
       }
       syncScanLabel();
-      if (sc.running) {
-        const target = Math.max(1, Number(sc.target) || 1);
-        const count = Math.max(0, Number(sc.count) || 0);
-        setText(progNum, count + ' / ' + target);
-        setAttr(bar, 'aria-valuemax', target);
-        setAttr(bar, 'aria-valuenow', Math.min(count, target));
-        const pct = Math.min(100, (count / target) * 100).toFixed(1) + '%';
-        if (barFill.style.width !== pct) barFill.style.width = pct;
-      }
       let statusText = '';
       if (!sc.running) {
-        if (sc.lastReason === 'target') statusText = 'scanned ' + sc.count + ' reels';
-        else if (sc.lastReason === 'end') statusText = 'reached the end of the profile: ' + sc.count + ' reels';
-        else if (sc.lastReason === 'stopped') statusText = 'stopped at ' + sc.count + ' reels';
+        if (sc.lastReason === 'target') statusText = 'Scanned ' + sc.count + ' reels';
+        else if (sc.lastReason === 'end') statusText = 'Reached the end of the profile: ' + sc.count + ' reels';
+        else if (sc.lastReason === 'stopped') statusText = 'Stopped at ' + sc.count + ' reels';
       }
       setText(status, statusText);
       status.classList.toggle('quiet', !sc.running && sc.lastReason === 'target');
 
       // list
-      const vMul = fmtSetting(s.viralMultiple);
       let emptyText = '';
-      if (!a) emptyText = 'Reading view counts from this page.';
+      if (!a) emptyText = 'Reading view counts from this page…';
       else if (!a.sufficient) emptyText = 'Need at least ' + (s.minSample || 5) + ' reels to judge. Scroll or scan to load more.';
-      else if (!outliers.length) emptyText = 'No reel is ' + vMul + ' above typical here. Scan further back or lower the threshold.';
+      else if (!outliers.length) emptyText = 'No crits yet: no reel is ' + vMul + ' typical here. Scan further back or lower the bar in Settings.';
       setText(empty, emptyText);
       show(empty, !!emptyText);
 
@@ -1045,11 +1304,11 @@ details[open] summary .chev { transform: rotate(90deg); }
       show(viralHead.h, nV > 0);
       show(viralList, nV > 0);
       setText(viralHead.n, nV);
-      setText(viralHead.r, a && a.viralThreshold != null ? fmtCount(a.viralThreshold) + '+ views' : '');
+      setText(viralHead.r, vMul + '+');
       show(notableHead.h, nN > 0);
       show(notableList, nN > 0);
       setText(notableHead.n, nN);
-      setText(notableHead.r, a && a.notableThreshold != null ? fmtCount(a.notableThreshold) + '+ views' : '');
+      setText(notableHead.r, fmtSetting(s.notableMultiple) + '+');
 
       // settings (never overwrite what the user is editing)
       for (const [key, input] of [['viralMultiple', viralInput], ['notableMultiple', notableInput]]) {
@@ -1069,27 +1328,33 @@ details[open] summary .chev { transform: rotate(90deg); }
       replayBtn.disabled = !(a && a.sufficient) || !!sc.running;
     }
 
-    // The panel's half of the reveal: strip ticks draw in left to right and
-    // the outlier rows stamp in one by one, in time with the grid sweep.
+    // The panel's half of the reveal: the stats roll up from zero, the EXP
+    // bar fills, the minimap ticks draw in left to right and the outlier rows
+    // drop in one by one like loot, in time with the grid's ripple.
     function reveal(timing) {
       if (destroyed || reducedMotion() || panel.hidden || !host.isConnected) return;
       const t = Object.assign({}, DEFAULT_TIMING, timing || {});
       const rows = [];
       for (const li of viralList.children) rows.push(li);
       for (const li of notableList.children) rows.push(li);
+      // Loot lands at uneven intervals: quick at first, then spaced out.
       rows.forEach((li, i) => {
-        li.style.setProperty('--d', Math.round(t.sweepStart + ((i + 1) / (rows.length + 1)) * t.sweepMs) + 'ms');
+        const k = (i + 1) / (rows.length + 1);
+        li.style.setProperty('--d', Math.round(t.sweepStart + 120 + Math.pow(k, 0.8) * t.sweepMs) + 'ms');
       });
-      strip.classList.remove('drawing');
-      list.classList.remove('stamping');
+      for (const r of [rollTypical, rollAvg, rollMax, rollCount]) r.replay();
+      stats.style.setProperty('--d', t.sweepStart + 'ms');
+      for (const node of [strip, list, stats]) node.classList.remove('drawing', 'stamping', 'filling');
       void strip.offsetWidth; // restart the animations
       strip.classList.add('drawing');
       list.classList.add('stamping');
+      stats.classList.add('filling');
       clearTimeout(revealTimer);
       revealTimer = setTimeout(() => {
         strip.classList.remove('drawing');
         list.classList.remove('stamping');
-      }, t.sweepStart + t.sweepMs + 400);
+        stats.classList.remove('filling');
+      }, t.sweepStart + t.sweepMs + 900);
     }
 
     function setVisible(on) {

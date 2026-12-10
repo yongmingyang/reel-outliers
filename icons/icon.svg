@@ -1,10 +1,23 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" shape-rendering="crispEdges">
-  <!-- Reel Outliers: a distribution strip. The pack of reels as short ticks,
-       one tall lime tick far out on the right: the outlier. -->
-  <rect x="0" y="0" width="128" height="128" fill="#16150F"/>
-  <rect x="16" y="78" width="8" height="30" fill="#736E62"/>
-  <rect x="30" y="66" width="8" height="42" fill="#F2EDE4"/>
-  <rect x="44" y="72" width="8" height="36" fill="#F2EDE4"/>
-  <rect x="58" y="82" width="8" height="26" fill="#736E62"/>
-  <rect x="92" y="16" width="16" height="92" fill="#9EFF00"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <!-- Reel Outliers: a chunky gold star on a glossy blue game-window tile.
+       Drawn from scratch; a homage to classic 2D MMO interfaces. -->
+  <defs>
+    <linearGradient id="win" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8CC2F7"/>
+      <stop offset="0.46" stop-color="#74AEEF"/>
+      <stop offset="0.54" stop-color="#4C86D4"/>
+      <stop offset="1" stop-color="#2F62B0"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0.1" stop-color="#FFF8C8"/>
+      <stop offset="0.4" stop-color="#FFE15A"/>
+      <stop offset="0.7" stop-color="#FFC93C"/>
+      <stop offset="1" stop-color="#E08A00"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="24" fill="url(#win)" stroke="#17294D" stroke-width="8"/>
+  <path d="M14 30 Q14 12 32 12 H96 Q114 12 114 30" fill="none" stroke="#FFFFFF" stroke-opacity="0.75" stroke-width="3" stroke-linecap="round"/>
+  <polygon points="64.0,24.0 75.2,52.6 105.8,54.4 82.1,73.9 89.9,103.6 64.0,87.0 38.1,103.6 45.9,73.9 22.2,54.4 52.8,52.6" fill="#17294D" stroke="#17294D" stroke-width="14" stroke-linejoin="round"/>
+  <polygon points="64.0,24.0 75.2,52.6 105.8,54.4 82.1,73.9 89.9,103.6 64.0,87.0 38.1,103.6 45.9,73.9 22.2,54.4 52.8,52.6" fill="url(#gold)" stroke="#FFF6D0" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M104 14 C105 22 108 25 116 26 C108 27 105 30 104 38 C103 30 100 27 92 26 C100 25 103 22 104 14 Z" fill="#FFFFFF" stroke="#17294D" stroke-width="2.5" stroke-linejoin="round"/>
 </svg>
