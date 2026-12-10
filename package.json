@@ -3,9 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "description": "Chrome extension that scans an Instagram profile's reels, works out typical views, and highlights the viral outliers.",
-  "license": "MIT",
   "scripts": {
-    "test": "node --test tests/unit/",
+    "test": "node --test \"tests/unit/*.test.js\"",
+    "e2e": "node tests/e2e/run.js",
     "harness": "node tests/harness/server.js"
   }
 }

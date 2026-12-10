@@ -1,0 +1,132 @@
+/*
+ * Reel Outliers: marks on Instagram's own reels grid.
+ * Injected into instagram.com, so every selector targets only attributes and
+ * classes this extension adds (data-ro-*, .ro-*). Nothing here styles
+ * Instagram's own elements unless we have marked them.
+ *
+ * Tier colours mirror the panel stylesheet in panel.js:
+ *   viral   #FFC21A  (signal yellow)
+ *   notable #7FB2FF  (cool blue)
+ */
+
+/* The anchor is position: static on Instagram. Its overlay children sit
+   inside its own box, so making it the containing block is layout-neutral. */
+a[data-ro-tier],
+a.ro-flash {
+  position: relative !important;
+}
+
+/* Ring: drawn on a pseudo-element with an inset shadow, so the tile never
+   shifts by a pixel. */
+a[data-ro-tier]::after {
+  content: "" !important;
+  position: absolute !important;
+  inset: 0 !important;
+  z-index: 2 !important;
+  pointer-events: none !important;
+  border-radius: inherit !important;
+}
+
+a[data-ro-tier="viral"]::after {
+  /* Yellow ring with a thin dark keyline inside it, so it reads on bright and
+     dark thumbnails alike. */
+  box-shadow:
+    inset 0 0 0 4px #FFC21A,
+    inset 0 0 0 5px rgba(12, 16, 22, 0.55) !important;
+}
+
+a[data-ro-tier="notable"]::after {
+  box-shadow:
+    inset 0 0 0 2px rgba(127, 178, 255, 0.95),
+    inset 0 0 0 3px rgba(12, 16, 22, 0.35) !important;
+}
+
+/* Badge: top-left (Instagram uses top-right for pinned / multi icons and
+   bottom-left for the view count). Never intercepts clicks. */
+a[data-ro-tier] > .ro-badge {
+  all: initial !important;
+  position: absolute !important;
+  top: 10px !important;
+  left: 10px !important;
+  z-index: 3 !important;
+  pointer-events: none !important;
+  box-sizing: border-box !important;
+  display: inline-block !important;
+  padding: 3px 7px 3px !important;
+  border-radius: 4px !important;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif !important;
+  font-size: 13px !important;
+  line-height: 16px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.01em !important;
+  font-variant-numeric: tabular-nums !important;
+  white-space: nowrap !important;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45) !important;
+}
+
+a[data-ro-tier] > .ro-badge[data-ro-tier="viral"] {
+  background: #FFC21A !important;
+  color: #141A22 !important;
+  box-shadow: 0 0 0 1px rgba(12, 16, 22, 0.5), 0 1px 4px rgba(0, 0, 0, 0.45) !important;
+  font-size: 15px !important;
+  line-height: 18px !important;
+  padding: 4px 8px !important;
+}
+
+a[data-ro-tier] > .ro-badge[data-ro-tier="notable"] {
+  background: rgba(18, 24, 33, 0.86) !important;
+  color: #CFE0FF !important;
+  box-shadow:
+    inset 0 0 0 1px rgba(127, 178, 255, 0.9),
+    0 1px 3px rgba(0, 0, 0, 0.4) !important;
+}
+
+/* Dim everything that is not an outlier while "Dim other reels" is on. */
+html[data-ro-dim] a[data-ro-tile]:not([data-ro-tier]) {
+  opacity: 0.32 !important;
+  filter: grayscale(0.7) !important;
+  transition: opacity 160ms ease, filter 160ms ease !important;
+}
+
+html[data-ro-dim] a[data-ro-tile]:not([data-ro-tier]):hover,
+html[data-ro-dim] a[data-ro-tile]:not([data-ro-tier]):focus-visible {
+  opacity: 1 !important;
+  filter: none !important;
+}
+
+/* Locate pulse: a white ring that swells and fades twice. */
+a.ro-flash::before {
+  content: "" !important;
+  position: absolute !important;
+  inset: 0 !important;
+  z-index: 4 !important;
+  pointer-events: none !important;
+  animation: ro-pulse 700ms ease-out 2 !important;
+  box-shadow: inset 0 0 0 4px rgba(255, 255, 255, 0) !important;
+}
+
+@keyframes ro-pulse {
+  0% {
+    box-shadow: inset 0 0 0 0 rgba(255, 255, 255, 0.95), inset 0 0 0 0 rgba(255, 194, 26, 0.35);
+    background: rgba(255, 194, 26, 0.28);
+  }
+  60% {
+    box-shadow: inset 0 0 0 10px rgba(255, 255, 255, 0.55), inset 0 0 0 40px rgba(255, 194, 26, 0.12);
+    background: rgba(255, 194, 26, 0.08);
+  }
+  100% {
+    box-shadow: inset 0 0 0 14px rgba(255, 255, 255, 0), inset 0 0 0 60px rgba(255, 194, 26, 0);
+    background: rgba(255, 194, 26, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  a.ro-flash::before {
+    animation: none !important;
+    box-shadow: inset 0 0 0 6px rgba(255, 255, 255, 0.9) !important;
+    background: rgba(255, 194, 26, 0.18) !important;
+  }
+  html[data-ro-dim] a[data-ro-tile]:not([data-ro-tier]) {
+    transition: none !important;
+  }
+}

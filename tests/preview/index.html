@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Reel Outliers: UI preview</title>
+<link rel="stylesheet" href="../../src/content/content.css">
+<style>
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #fff; color: #000; }
+  body.dark { background: #000; color: #f5f5f5; }
+  .bar { position: sticky; top: 0; z-index: 10; display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 16px; background: rgba(240,240,240,.95); border-bottom: 1px solid #ddd; font-size: 13px; }
+  body.dark .bar { background: rgba(20,20,20,.95); border-color: #333; }
+  .bar button { font: inherit; padding: 4px 10px; }
+  .bar .on { outline: 2px solid #0a7; }
+  main { max-width: 950px; margin: 16px auto 400px; }
+  .grid { display: grid; grid-template-columns: repeat(4, 233px); gap: 4px; justify-content: center; }
+  .grid > div { width: 233px; height: 363px; }
+  /* Mimic Instagram's tile internals, styled by obfuscated classes there. */
+  .grid a { display: block; width: 100%; height: 100%; color: #fff; text-decoration: none; overflow: hidden; }
+  .thumb { width: 100%; height: 100%; background-size: cover; }
+  .ov-views { position: absolute; left: 10px; bottom: 10px; display: flex; gap: 4px; align-items: center; font-weight: 600; font-size: 14px; text-shadow: 0 0 3px rgba(0,0,0,.6); }
+  .ov-views svg { width: 16px; height: 16px; fill: #fff; }
+  .ov-pin { position: absolute; top: 10px; right: 10px; width: 18px; height: 18px; background: #fff; border-radius: 3px; opacity: .9; }
+  .ov-hover { display: none; }
+  .wrap-rel { position: relative; width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+<div class="bar" id="bar">
+  <strong style="margin-right:8px">State:</strong>
+  <button data-state="outliers">Reels with outliers</button>
+  <button data-state="none">No outliers</button>
+  <button data-state="insufficient">Insufficient</button>
+  <button data-state="loading">No analysis yet</button>
+  <button data-state="scanning">Scanning</button>
+  <button data-state="done">After scan (end)</button>
+  <button data-state="profile">Profile kind</button>
+  <button data-state="other">Other kind</button>
+  <span style="width:12px"></span>
+  <button id="t-collapse">Toggle collapsed</button>
+  <button id="t-dim">Toggle dim</button>
+  <button id="t-theme">Toggle dark page</button>
+  <button id="t-stress">Stress render x200</button>
+</div>
+<main><div class="grid" id="grid"></div></main>
+
+<script src="../../src/lib/parse-count.js"></script>
+<script src="../../src/lib/extract.js"></script>
+<script src="../../src/lib/stats.js"></script>
+<script src="../../src/lib/format.js"></script>
+<script>
+  // Preview-only fallbacks for helpers that may not exist yet.
+  (() => {
+    const RO = (globalThis.ReelOutliers = globalThis.ReelOutliers || {});
+    if (!RO.formatCount) RO.formatCount = (n) => {
+      if (typeof n !== 'number') return '–';
+      if (n >= 1e6) return (n / 1e6).toFixed(1) + 'M';
+      if (n >= 1e4) return Math.round(n / 1e3) + 'K';
+      return n.toLocaleString('en-US');
+    };
+    if (!RO.formatMultiple) RO.formatMultiple = (x) => typeof x !== 'number' ? '–' : (x >= 100 ? Math.round(x) : Math.round(x * 10) / 10) + 'x';
+    if (!RO.reelUrl) RO.reelUrl = (c) => 'https://www.instagram.com/reel/' + c + '/';
+    if (!RO.toCsv) RO.toCsv = (rows) => 'code,views\n' + rows.map((r) => r.code + ',' + r.views).join('\n');
+    if (!RO.toClipboardText) RO.toClipboardText = (a, u) => '@' + u + ' ' + a.outliers.length + ' outliers';
+  })();
+</script>
+<script src="../../src/content/highlight.js"></script>
+<script src="../../src/content/panel.js"></script>
+<script>
+(() => {
+  const RO = globalThis.ReelOutliers;
+  const USER = 'studio.northlight';
+  let settings = Object.assign({ viralMultiple: 10, notableMultiple: 3, scanTarget: 60, dimOthers: false, minSample: 5, panelCollapsed: false }, RO.DEFAULT_SETTINGS || {});
+
+  // Thumbnails: alternate bright and dark looks.
+  const THUMBS = [
+    'linear-gradient(160deg,#fffbe8,#ffe9a8)',      // bright yellow-white: worst case for the yellow badge
+    'linear-gradient(200deg,#0b0d12,#262a36)',      // dark
+    'linear-gradient(140deg,#ffffff,#e6edf5)',      // near white
+    'linear-gradient(170deg,#e94e3c,#f6a04d)',      // warm saturated
+    'linear-gradient(190deg,#1f6f5c,#a9e3c9)',      // green
+    'linear-gradient(150deg,#3a3f8f,#9aa6ff)',      // blue
+    'radial-gradient(circle at 30% 20%,#fff,#ffd400 60%,#f3b700)', // pure yellow
+    'linear-gradient(160deg,#202020,#5b5b5b)',      // grey
+  ];
+  const BASE = [210e3, 180e3, 260e3, 150e3, 240e3, 300e3, 190e3, 170e3, 220e3, 205e3, 160e3, 280e3, 230e3, 175e3, 250e3, 195e3, 215e3, 185e3, 265e3, 200e3];
+  function makeReels(kind) {
+    const views = BASE.slice();
+    if (kind === 'outliers') {
+      views[0] = 44595845; views[6] = 4_120_000; views[9] = 2_150_000; views[13] = 860_000; views[17] = 720_000; views[2] = 640_000;
+    }
+    if (kind === 'insufficient') views.length = 3;
+    return views.map((v, i) => ({
+      code: 'Dg' + String(i).padStart(3, '0') + 'xYz_' + i,
+      views: v,
+      likes: i % 5 === 3 ? null : Math.round(v * 0.04),
+      comments: i % 4 === 1 ? null : Math.round(v * 0.0012),
+      pinned: i === 0 || i === 13,
+      ownerId: '25025320',
+      exact: i % 2 === 0,
+    }));
+  }
+
+  function handBuild(reels, s) {
+    const nums = reels.map((r) => r.views).filter((v) => typeof v === 'number').sort((a, b) => a - b);
+    const n = nums.length;
+    const median = n ? (n % 2 ? nums[(n - 1) / 2] : (nums[n / 2 - 1] + nums[n / 2]) / 2) : null;
+    const mean = n ? nums.reduce((a, b) => a + b, 0) / n : null;
+    const sufficient = n >= s.minSample;
+    const rows = reels.map((r) => {
+      const multiple = median ? r.views / median : null;
+      let tier = 'normal';
+      if (sufficient && multiple != null) {
+        if (multiple >= s.viralMultiple) tier = 'viral';
+        else if (s.notableMultiple > 0 && multiple >= s.notableMultiple) tier = 'notable';
+      }
+      return Object.assign({}, r, { multiple, tier });
+    });
+    const outliers = rows.filter((r) => r.tier !== 'normal').sort((a, b) => b.views - a.views);
+    return {
+      count: n, sufficient, mean, median, max: n ? nums[n - 1] : null,
+      viralThreshold: median != null ? median * s.viralMultiple : null,
+      notableThreshold: median != null && s.notableMultiple > 0 ? median * s.notableMultiple : null,
+      rows, outliers, byCode: new Map(rows.map((r) => [r.code, r])),
+    };
+  }
+  const analyze = (reels, s) => (RO.analyze ? RO.analyze(reels, s) : handBuild(reels, s));
+
+  // Build the fake grid with the tile markup from ARCHITECTURE.md.
+  const grid = document.getElementById('grid');
+  let tiles = [];
+  function buildGrid(reels) {
+    grid.textContent = '';
+    tiles = reels.map((r, i) => {
+      const cell = document.createElement('div');
+      const a = document.createElement('a');
+      a.setAttribute('role', 'link');
+      a.href = '/' + USER + '/reel/' + r.code + '/';
+      a.addEventListener('click', (e) => e.preventDefault());
+      const thumb = document.createElement('div');
+      thumb.className = 'thumb';
+      thumb.style.backgroundImage = THUMBS[i % THUMBS.length];
+      const ov = document.createElement('div');
+      const hover = document.createElement('div'); hover.className = 'ov-hover';
+      const vw = document.createElement('div'); vw.className = 'ov-views';
+      vw.innerHTML = '<svg aria-label="View count icon" role="img" viewBox="0 0 24 24"><path d="M5 3l15 9-15 9z"/></svg><span><span></span></span>';
+      vw.querySelector('span span').textContent = RO.formatCount(r.views).toLowerCase();
+      ov.append(hover, vw);
+      if (r.pinned) { const p = document.createElement('div'); p.className = 'ov-pin'; ov.append(p); }
+      a.append(thumb, ov);
+      cell.append(a);
+      grid.append(cell);
+      return { code: r.code, anchor: a, views: r.views };
+    });
+  }
+  // .ov-views/.ov-pin need a positioned ancestor even on unmarked tiles in this mock.
+  const extra = document.createElement('style');
+  extra.textContent = '.grid a{position:relative}';
+  document.head.append(extra);
+
+  const panel = RO.createPanel({
+    onScan(target) { startScan(target); },
+    onStop() { stopScan('stopped'); },
+    onSettingsChange(patch) {
+      console.log('onSettingsChange', patch);
+      Object.assign(settings, patch);
+      if ('viralMultiple' in patch || 'notableMultiple' in patch) recompute();
+      draw();
+    },
+    onLocate(code) { console.log('onLocate', code); RO.highlight.flash(code); },
+  });
+
+  let state = 'outliers';
+  let reels = makeReels('outliers');
+  let analysis = null;
+  let context = { kind: 'reels', username: USER };
+  let scan = { running: false, count: 0, target: 60, lastReason: null };
+  let scanTimer = null;
+
+  function recompute() { analysis = state === 'loading' ? null : analyze(reels, settings); }
+  function draw() {
+    RO.highlight.apply(context.kind === 'reels' ? tiles : [], context.kind === 'reels' ? analysis : null, settings);
+    panel.render({ context, analysis, settings: Object.assign({}, settings), scan: Object.assign({}, scan) });
+  }
+
+  function startScan(target) {
+    clearInterval(scanTimer);
+    scan = { running: true, count: reels.length, target, lastReason: null };
+    draw();
+    scanTimer = setInterval(() => {
+      scan.count = Math.min(scan.target, scan.count + 3);
+      if (scan.count >= scan.target) stopScan('target'); else draw();
+    }, 400);
+  }
+  function stopScan(reason) {
+    clearInterval(scanTimer);
+    scan = Object.assign({}, scan, { running: false, lastReason: reason });
+    draw();
+  }
+
+  function setState(next) {
+    state = next;
+    clearInterval(scanTimer);
+    scan = { running: false, count: 0, target: settings.scanTarget, lastReason: null };
+    context = { kind: 'reels', username: USER };
+    const data = next === 'none' ? 'none' : next === 'insufficient' ? 'insufficient' : 'outliers';
+    reels = makeReels(data);
+    buildGrid(reels);
+    if (next === 'profile') context = { kind: 'profile', username: USER };
+    if (next === 'other') context = { kind: 'other', username: null };
+    if (next === 'scanning') scan = { running: true, count: 34, target: 60, lastReason: null };
+    if (next === 'done') scan = { running: false, count: 47, target: 60, lastReason: 'end' };
+    recompute();
+    document.querySelectorAll('[data-state]').forEach((b) => b.classList.toggle('on', b.dataset.state === next));
+    draw();
+  }
+
+  document.querySelectorAll('[data-state]').forEach((b) => b.addEventListener('click', () => setState(b.dataset.state)));
+  document.getElementById('t-collapse').onclick = () => { settings.panelCollapsed = !settings.panelCollapsed; draw(); };
+  document.getElementById('t-dim').onclick = () => { settings.dimOthers = !settings.dimOthers; draw(); };
+  document.getElementById('t-theme').onclick = () => document.body.classList.toggle('dark');
+  document.getElementById('t-stress').onclick = () => {
+    let mutations = 0;
+    const mo = new MutationObserver((l) => { mutations += l.length; });
+    mo.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
+    const t0 = performance.now();
+    for (let i = 0; i < 200; i++) draw();
+    const ms = performance.now() - t0;
+    setTimeout(() => { mo.disconnect(); console.log('stress: 200 renders in', ms.toFixed(1), 'ms, DOM mutations:', mutations); window.__stress = { ms, mutations }; }, 0);
+  };
+
+  window.__preview = { setState, draw, get settings() { return settings; }, get analysis() { return analysis; } };
+  setState('outliers');
+})();
+</script>
+</body>
+</html>

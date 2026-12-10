@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <!-- Reel Outliers: four bars, one spike in the viral accent, on a slate tile. -->
+  <rect x="0" y="0" width="128" height="128" rx="26" fill="#18202B"/>
+  <rect x="14" y="76" width="20" height="36" rx="4" fill="#5D6B80"/>
+  <rect x="40" y="66" width="20" height="46" rx="4" fill="#5D6B80"/>
+  <rect x="66" y="16" width="22" height="96" rx="4" fill="#FFC21A"/>
+  <rect x="94" y="72" width="20" height="40" rx="4" fill="#5D6B80"/>
+</svg>

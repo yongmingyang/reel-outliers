@@ -108,6 +108,8 @@ icons/
 tests/
   unit/                    node --test
   harness/                 mock Instagram reels page + zero-dep dev server
+  e2e/                     drives the harness in headless Chrome over DevTools
+  preview/                 static page for eyeballing panel and highlight states
 ```
 
 ## Contracts
@@ -167,6 +169,7 @@ Analysis {
 
 ### `src/lib/stats.js`
 - `RO.DEFAULT_SETTINGS`
+- `RO.normalizeSettings(partial) -> Settings` fills missing or invalid fields with the defaults
 - `RO.mean(nums)`, `RO.median(nums)` (`null` for empty input)
 - `RO.analyze(reels: ReelRecord[], settings: Settings) -> Analysis`
 
@@ -212,8 +215,9 @@ the original behaviour.
 ### `src/content/highlight.js`
 - `RO.highlight.apply(tiles: Tile[], analysis: Analysis | null, settings: Settings)` idempotent.
   Sets `data-ro-tier="viral|notable"` on the anchor and adds a
-  `<span class="ro-badge">12.4x</span>`. Sets `data-ro-dim` on `<html>` when
-  `settings.dimOthers`. Removes its marks from tiles that are no longer outliers.
+  `<span class="ro-badge">12.4x</span>`. Marks every tile it is given with `data-ro-tile` and sets `data-ro-dim` on
+  `<html>` when `settings.dimOthers` and there is at least one outlier, so the dim
+  rule only ever touches grid tiles. Removes its marks from tiles that are no longer outliers.
 - `RO.highlight.clear()` removes everything it added.
 - `RO.highlight.flash(code)` scrolls that tile into view and pulses it (no-op when the tile is not mounted).
 

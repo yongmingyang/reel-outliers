@@ -1,8 +1,8 @@
 // Service worker. Its only job: clicking the toolbar icon shows or hides the
-// panel on the current Instagram tab.
+// panel on the current tab. The extension has no "tabs" permission, so it cannot
+// see tab URLs; it just sends the message and ignores tabs with no content
+// script (anything that is not instagram.com).
 chrome.action.onClicked.addListener((tab) => {
-  if (!tab.id || !tab.url || !tab.url.startsWith('https://www.instagram.com/')) return;
-  chrome.tabs.sendMessage(tab.id, { type: 'reel-outliers:toggle-panel' }).catch(() => {
-    // Content script not present (tab opened before install). Nothing to do.
-  });
+  if (tab.id == null) return;
+  chrome.tabs.sendMessage(tab.id, { type: 'reel-outliers:toggle-panel' }).catch(() => {});
 });

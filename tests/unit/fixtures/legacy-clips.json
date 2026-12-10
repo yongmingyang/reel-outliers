@@ -1,0 +1,9 @@
+{
+  "items": [
+    {"media": {"pk": "1", "code": "CxLegacy001", "play_count": 120000, "like_count": 5400, "comment_count": 88, "user": {"pk": 1234567, "username": "natgeo"}}},
+    {"media": {"pk": "2", "code": "CxLegacy002", "play_count": 0, "like_count": 1, "comment_count": 0, "user": {"pk": "1234567"}}},
+    {"media": {"pk": "3", "code": "CxLegacy003", "video_view_count": 777, "like_count": "12", "owner": {"id": "999"}}}
+  ],
+  "paging_info": {"max_id": "QVFC_max", "more_available": true},
+  "status": "ok"
+}
