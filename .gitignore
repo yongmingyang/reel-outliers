@@ -17,6 +17,10 @@ dist/
 build/
 *.zip
 
+# Personal character images for the skins slot stay on this machine
+skins/*
+!skins/skins.js
+
 # OS and editor noise
 .DS_Store
 Thumbs.db

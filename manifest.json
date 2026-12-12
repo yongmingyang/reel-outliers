@@ -19,6 +19,12 @@
     "service_worker": "src/background.js"
   },
   "permissions": ["storage"],
+  "web_accessible_resources": [
+    {
+      "resources": ["skins/*"],
+      "matches": ["https://www.instagram.com/*"]
+    }
+  ],
   "content_scripts": [
     {
       "matches": ["https://www.instagram.com/*"],
@@ -35,6 +41,8 @@
         "src/lib/format.js",
         "src/content/dom.js",
         "src/content/scanner.js",
+        "skins/skins.js",
+        "src/content/sprites.js",
         "src/content/highlight.js",
         "src/content/panel.js",
         "src/content/main.js"

@@ -1,6 +1,6 @@
 // Marks outlier tiles on Instagram's reels grid: a tier attribute on the
-// anchor (styled by content.css as a gold or sky-blue item-slot frame) and one
-// damage number inside it showing the multiple. Optionally a plain number on
+// anchor (styled by content.css as a magenta or cyan lit edge) and one tag
+// inside it showing the multiple. Optionally a plain number on
 // every other tile (x-ray), and one orchestrated reveal: the hunt.
 // apply() runs on every DOM mutation, so it only writes when a value changed;
 // a second call with the same input touches nothing and cannot loop.
@@ -19,10 +19,11 @@
   const WAIT_ATTR = 'data-ro-wait'; // outlier in view, not yet hit by the ripple
   const HIT_ATTR = 'data-ro-hit'; // the ripple has hit this tile
   const FOCUS_ATTR = 'data-ro-focus';
-  const LABEL_ATTR = 'data-ro-x'; // damage-number text, drawn by CSS
+  const LABEL_ATTR = 'data-ro-x'; // the multiple's text, drawn by CSS
   const BADGE_CLASS = 'ro-badge';
-  const BURST_CLASS = 'ro-burst'; // starburst behind a critical number
+  const BURST_CLASS = 'ro-burst'; // spare <i> in the tag; not drawn in the current look
   const READOUT_CLASS = 'ro-xray';
+  const PET_CLASS = 'ro-pet'; // the crowned Pip that sits on a viral tile
   const FX_LAYER_TAG = 'ro-fx-layer';
   const FX_TAG = 'ro-fx';
   const FLASH_CLASS = 'ro-flash';
@@ -36,8 +37,8 @@
     stepMs: 58, // between hits in reading order
     minStepMs: 26, // floor when many tiles are in view
     rippleMaxMs: 900, // the whole ripple fits in this, however many tiles
-    hitStopMs: 130, // pause after a critical hit (half after a notable)
-    countMs: 640, // a critical number counting up from 1.0x
+    hitStopMs: 130, // pause after a viral hit (half after a notable)
+    countMs: 640, // a viral number counting up from 1.0x
     bannerGapMs: 240, // last hit to banner
     bannerMs: 1150, // banner on screen
     releaseMs: 640, // banner start to dims lifting
@@ -99,7 +100,7 @@
     const tier = row.tier;
     setA(anchor, TIER_ATTR, tier);
     const badge = ensureChild(anchor, BADGE_CLASS);
-    // The starburst is made once with the badge; CSS shows it for viral only.
+    // A spare <i>, made once with the badge, for looks that draw something behind the number.
     if (!badge.firstElementChild) {
       const burst = document.createElement('i');
       burst.className = BURST_CLASS;
@@ -107,6 +108,31 @@
     }
     setA(badge, TIER_ATTR, tier);
     if (!counting.has(anchor)) setA(badge, LABEL_ATTR, formatMultiple(row.multiple));
+    // A viral tile keeps a crowned Pip in its free corner (Instagram uses
+    // top-right for pinned and bottom-left for views). The strip comes from
+    // sprites.js; content.css sizes and steps it.
+    const sprites = RO.sprites;
+    if (tier === 'viral' && sprites && typeof sprites.url === 'function') {
+      const pet = ensureChild(anchor, PET_CLASS);
+      if (pet.style.backgroundImage === '') {
+        // The user's own image for this slot (skins/skins.js), or Pip.
+        const sk = typeof sprites.skin === 'function' ? sprites.skin('gold', 'idle') : null;
+        if (sk) {
+          pet.setAttribute('data-ro-skin', sk.faces);
+          if (sk.motion) pet.setAttribute('data-ro-motion', '');
+          if (sk.frames > 1) {
+            pet.setAttribute('data-ro-frames', String(sk.frames));
+            pet.style.setProperty('--ro-n', String(sk.frames));
+            pet.style.setProperty('--ro-ms', sk.ms + 'ms');
+            sprites.frameRatio(sk, (r) => pet.style.setProperty('--ro-ar', String(r)));
+          }
+        }
+        pet.style.setProperty('background-image', sk ? sk.url : sprites.url('gold', 'idle'));
+      }
+    } else {
+      const pet = findChild(anchor, PET_CLASS);
+      if (pet) pet.remove();
+    }
   }
 
   function unmark(anchor) {
@@ -115,6 +141,8 @@
     counting.delete(anchor);
     const badge = findChild(anchor, BADGE_CLASS);
     if (badge) badge.remove();
+    const pet = findChild(anchor, PET_CLASS);
+    if (pet) pet.remove();
   }
 
   function setReadout(anchor, row) {
@@ -191,7 +219,7 @@
     readouts = new Set();
     // Sweep anything left behind (e.g. anchors React re-created).
     document.querySelectorAll('a[' + TIER_ATTR + ']').forEach(unmark);
-    document.querySelectorAll('a > span.' + BADGE_CLASS + ', a > span.' + READOUT_CLASS).forEach((el) => el.remove());
+    document.querySelectorAll('a > span.' + BADGE_CLASS + ', a > span.' + READOUT_CLASS + ', a > span.' + PET_CLASS).forEach((el) => el.remove());
     document.querySelectorAll('a[' + TILE_ATTR + ']').forEach((el) => el.removeAttribute(TILE_ATTR));
     setRootFlag(DIM_ATTR, false);
     setRootFlag(XRAY_ATTR, false);
@@ -295,7 +323,7 @@
     const n = outliers.length - v;
     if (v) return { text: v + ' VIRAL REEL' + (v === 1 ? '!' : 'S!'), loud: true };
     if (n) return { text: n + ' NOTABLE REEL' + (n === 1 ? '' : 'S'), loud: false, quiet: false };
-    return { text: 'NO CRITS THIS TIME', loud: false, quiet: true };
+    return { text: 'NO OUTLIERS THIS TIME', loud: false, quiet: true };
   }
 
   // Plays once (about 2.5 s), then settles into the steady state. Returns the
@@ -368,7 +396,7 @@
       const ring = item.viral ? 170 : 110;
       frag.appendChild(fx('ring', { x: cx - ring / 2, y: cy - ring / 2, w: ring, h: ring, d: item.at + 30 }));
       sparks(frag, cx, cy, item.viral ? 14 : 8, item.at + 40, item.viral ? 120 : 80,
-        item.viral ? ['#FFF06A', '#FFFFFF', '#FF7ADC', '#FFC93C'] : ['#FFF06A', '#FFFFFF', '#5CC8FF'], i * 7);
+        item.viral ? ['#FF2E88', '#FFFFFF', '#35E6FF', '#FF8FC0'] : ['#35E6FF', '#FFFFFF', '#8A5CFF'], i * 7);
       if (item.viral) {
         const pw = w * 0.62;
         frag.appendChild(fx('pillar', { x: left + w / 2 - pw / 2, y: top - 90, w: pw, h: h + 90, d: item.at + 70 }));
@@ -379,7 +407,7 @@
     const by = Math.round(Math.max(64, vh * 0.13));
     if (b.loud) {
       frag.appendChild(fx('glow', { x: vw / 2 - 300, y: by - 50, w: 600, h: 170, d: bannerAt }));
-      sparks(frag, vw / 2, by + 32, 12, bannerAt + 60, 230, ['#FFF06A', '#FFFFFF', '#FFC93C', '#FF7ADC'], 99);
+      sparks(frag, vw / 2, by + 32, 12, bannerAt + 60, 230, ['#FF2E88', '#FFFFFF', '#35E6FF', '#8A5CFF'], 99);
     }
     const banner = fx('banner', { y: by, d: bannerAt });
     banner.setAttribute('data-t', b.text);

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Renders the toolbar / store icons from icons/icon.svg with rsvg-convert.
-# The 16 px icon uses a simplified variant (below) so the star stays legible.
+# The 16 px icon uses a simplified variant (below) so the wedge stays legible.
 # Usage: sh scripts/make-icons.sh
 set -eu
 cd "$(dirname "$0")/.."
@@ -13,15 +13,9 @@ rsvg-convert -w 48 -h 48 icons/icon.svg -o icons/icon-48.png
 tmp="${TMPDIR:-/tmp}/ro-icon-16.$$.svg"
 cat > "$tmp" <<'SVG'
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
-  <defs>
-    <linearGradient id="win" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#8CC2F7"/>
-      <stop offset="0.5" stop-color="#5A93DD"/>
-      <stop offset="1" stop-color="#2F62B0"/>
-    </linearGradient>
-  </defs>
-  <rect x="0.5" y="0.5" width="15" height="15" rx="3.5" fill="url(#win)" stroke="#17294D"/>
-  <polygon points="8.00,1.80 9.70,6.05 14.28,6.36 10.76,9.30 11.88,13.74 8.00,11.30 4.12,13.74 5.24,9.30 1.72,6.36 6.30,6.05" fill="#FFD23C" stroke="#17294D" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="3,0.5 15.5,0.5 15.5,13 13,15.5 0.5,15.5 0.5,3" fill="#10121E" stroke="#35E6FF" stroke-width="1"/>
+  <polygon points="6.6,4.4 12.6,8.2 6.6,12" fill="#35E6FF" stroke="#35E6FF" stroke-width="1.6" stroke-linejoin="round"/>
+  <polygon points="5.8,4 11.8,7.8 5.8,11.6" fill="#FF2E88" stroke="#FF2E88" stroke-width="1.6" stroke-linejoin="round"/>
 </svg>
 SVG
 rsvg-convert -w 16 -h 16 "$tmp" -o icons/icon-16.png

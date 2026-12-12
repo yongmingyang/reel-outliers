@@ -100,6 +100,7 @@ src/
     interceptor.js         MAIN world, document_start. Forwards API responses.
     dom.js                 reads the Instagram page
     scanner.js             auto-scroll to load more reels
+    sprites.js             Pip, the extension's own creature, as inline SVG strips
     highlight.js           marks outlier tiles on the grid
     panel.js               floating panel (shadow DOM)
     main.js                orchestration
@@ -218,14 +219,16 @@ the original behaviour.
 - `RO.highlight.apply(tiles: Tile[], analysis: Analysis | null, settings: Settings)` idempotent.
   Sets `data-ro-tier="viral|notable"` on the anchor and adds one
   `<span class="ro-badge" data-ro-x="12.4x"><i class="ro-burst"></i></span>`
-  damage number (the text is drawn by CSS from `data-ro-x`, so the reveal's
-  count-up only writes an attribute; the `<i>` is the critical starburst, made
-  once with the badge and shown for viral only). Marks every
+  tag (the text is drawn by CSS from `data-ro-x`, so the reveal's count-up only
+  writes an attribute; the `<i>` is made once with the badge and is not drawn
+  in the current look). Marks every
   tile it is given with `data-ro-tile`. Sets `data-ro-dim` on `<html>` when
   `settings.dimOthers` and there is at least one outlier, so the dim rule only
   ever touches grid tiles. When `settings.showAll` (or while the reveal plays)
   every other tile gets a `<span class="ro-xray" data-ro-x="0.8x">` plain number and
   `<html>` gets `data-ro-xray`. Removes its marks from tiles that no longer qualify.
+  A viral tile also gets one `<span class="ro-pet">`, the crowned Pip, with its
+  strip set as an inline `background-image`.
 - `RO.highlight.clear()` removes everything it added and stops a running reveal.
 - `RO.highlight.flash(code)` scrolls that tile into view and locks target brackets on it, blinking (no-op when the tile is not mounted).
 - `RO.highlight.setFocus(code | null)` puts target brackets
@@ -240,7 +243,7 @@ the original behaviour.
   overshoots and shakes; a viral number slams in and counts up from 1.0x; the
   frame snaps on). Flashes, slashes, impact rings, sparkles, viral pillars of
   light and the finishing banner (`N VIRAL REELS!`, `N NOTABLE REELS`, or a
-  quiet `NO CRITS THIS TIME`) are `<ro-fx>` elements in one fixed
+  quiet `NO OUTLIERS THIS TIME`) are `<ro-fx>` elements in one fixed
   `<ro-fx-layer>`, all made at reveal start with their position and delay in
   inline custom properties, and removed at the end. One rAF loop; one batch
   of layout reads at the start; only tiles in the viewport animate. Returns
@@ -250,14 +253,52 @@ the original behaviour.
   writes attributes only, so the page observer in main.js is not looped by it.
 - `RO.highlight.isRevealing() -> boolean`, `RO.highlight.TIMING` (ms constants).
 
+### `src/content/sprites.js`
+Pip, the extension's own creature, as inline SVG built from strings (no DOM,
+no network, nothing read from the page). One silhouette, a rounded play-button
+wedge with eyes and feet, in three coats: `plain` (white, the typical reel),
+`sky` (cyan, notable) and `gold` (magenta with a cyan crown, viral). Each is
+a dark shell lit along its edge, with lit eyes.
+- `RO.sprites.svg(coat, anim) -> string` is the SVG source of one strip: 24 x 30
+  frames side by side (the top 6 px is headroom for the hop and the crown).
+- `RO.sprites.url(coat, anim) -> string` is that strip as a CSS `url("data:...")`
+  value, cached.
+- `RO.sprites.frames(anim) -> number`. Strips: `still` (1), `idle` (6: stand,
+  breathe, blink), `hop` (4: crouch, launch, apex, fall), `sleep` (4).
+- Unknown coats fall back to `plain`, unknown strips to `still`.
+- `RO.sprites.skin(coat, anim) -> { src, url, frames, ms, motion, faces } | null`:
+  the skins slot. `skins/skins.js` (loaded just before sprites.js) sets
+  `RO.skins = { typical, notable, viral, faces }`. A slot is a file name
+  inside `skins/`, a strip `{ file, frames, ms }`, or one of those per pose
+  (`{ idle, hop, sleep }`, a missing pose falling back to idle). A valid name
+  (one plain image file, no folders) becomes a `chrome.runtime.getURL` url.
+  panel.js (`dress`) and highlight.js set it as the inline background and tag
+  the element: `data-skin` / `data-ro-skin` (which way the art looks, so it
+  can be turned), `data-frames` / `data-ro-frames` for a strip (stepped with
+  the same `ro-strip` keyframes, the box taking one frame's shape from
+  `RO.sprites.frameRatio`), `data-motion` / `data-ro-motion` for a still
+  image, which the CSS moves in a few held poses (`ro-m-idle`, `ro-m-hop`,
+  `ro-m-sleep`, `ro-pet-idle`). GIF, APNG and WebP are assumed to animate on
+  their own unless the entry says `motion: true`. `skins/*` is the only
+  `web_accessible_resources` entry; images there are gitignored.
+
+CSS steps through a strip with `background-size: N00% 100%` and
+`animation: ro-strip ... steps(N, jump-none)`, so the motion is a few held
+poses. Where Pip appears: hopping along the progress bar at the fill's edge while a
+scan runs (`.scout`), beside the panel's empty-state text (idle while reading,
+asleep when there are no outliers), as the rank mark in the list's group
+headers, and crowned in the free corner of each viral tile (`span.ro-pet`,
+made by highlight.js, dropped in during the reveal). Under reduced motion every
+strip holds its first frame.
+
 ### `src/content/panel.js`
 - `RO.createPanel({ onScan(target), onStop(), onSettingsChange(patch), onLocate(code), onFocusReel(code | null), onReplay() }) -> { render(viewModel), reveal(timing?), setVisible(bool), isVisible(), destroy() }`
   - `onFocusReel` fires when an outlier row or strip tick is hovered or focused
     (and with `null` when it is left); main.js forwards it to `RO.highlight.setFocus`.
   - `onReplay` fires from the footer's `replay` control; main.js plays the reveal.
   - `reveal(timing)` is the panel's half of the reveal: the stats roll up from
-    zero, the EXP bar fills, the minimap's ticks draw in left to right and the
-    outlier rows drop in one by one like loot, timed by `{ sweepStart, sweepMs }`
+    zero, the progress bar fills, the signal strip's ticks draw in left to right and the
+    outlier rows lock on one by one, timed by `{ sweepStart, sweepMs }`
     from `RO.highlight.reveal()`. No-op under reduced motion.
 
 ```
@@ -272,36 +313,42 @@ ViewModel {
 The panel owns CSV download and copy-to-clipboard (it has the analysis and the
 username). It lives in a shadow root so Instagram's CSS cannot reach it.
 Changing figures (typical, average, top reel, reels scanned) roll to their new
-value over about 500 ms when they change. The EXP bar shows reels scanned
+value over about 500 ms when they change. The progress bar shows reels scanned
 toward the scan target (`34 / 60 [56.67%]`), live while scanning. The
-distribution strip, drawn as a dark minimap (one tick per reel on a log axis
+distribution strip (one tick per reel on a faint grid, on a log axis
 of multiples, 0.1x to at least 40x), is rebuilt only when the multiples or
 thresholds change.
 
-**Visual system** (shared by panel.js and content.css): a homage to classic
-2D MMO interfaces, drawn from scratch in CSS and inline SVG with system fonts;
-no third-party assets, no remote resources.
+**Visual system** (shared by panel.js and content.css): a neon-noir scan
+deck, drawn from scratch in CSS and inline SVG with locally installed fonts;
+no third-party assets, no remote resources. Magenta means viral and cyan means
+notable everywhere. The one character, Pip, is original to this extension
+(see sprites.js).
 
 | Token | Value | Use |
 |---|---|---|
-| title bar | `#8CC2F7` `#74AEEF` / `#4C86D4` `#2F62B0`, 1px white top highlight | glossy window title, collapsed chip |
-| window edge | `#17294D` | window border, text outlines, plain-number outline |
-| body / well | `#EAF1FA` / `#CFDCEC` with `#93A9C6` line and an inner shadow | panel body, stat well, settings well |
-| text | `#27324A` (strong `#17294D`), muted `#52617E` | body copy on the pale body |
-| primary button | `#FFD978` `#FFC24D` / `#F79A2A` `#F0791A`, border `#96450A`, white text outlined `#7A3A06` | Scan, Go to Reels, checked boxes |
-| EXP bar | track `#121A33`, fill `#F2EE4A` to `#B4D41C` | scan progress |
-| tooltip | `rgba(10, 18, 46, 0.92)` with a light inner line | group headers, empty states |
-| rarity | gold `#FFC93C` (viral), sky `#5CC8FF` (notable) | grid frames, item slots, headers, minimap |
-| damage | fill `#FFF06A` to `#FF8A1E`, outline `#5A1E00` | notable numbers |
-| critical | fill `#FF7ADC` to `#C2125F`, outline `#3D0A3A`, starburst | viral numbers |
-| plain | fill white to `#D5E1F3`, outline `#17294D` | x-ray numbers |
+| void / deck | `#090A12` / `#10121E`, raised `#171B2D` | readout blocks and plates / panel body / rows, buttons |
+| line | `#2A3154`, lit `#46528F` | hairline borders |
+| text | `#C3CCEA` (strong `#F2F5FF`), muted `#7E88AD` | copy on the dark deck |
+| cyan | `#35E6FF` | notable, primary button, progress, focus ring, target brackets |
+| magenta | `#FF2E88` (lit digits `#FF5FA4`) | viral, the window mark, banner |
+| violet | `#8A5CFF` | the "pinned" tag, a third debris colour |
+| window edge | 1px, `cyan -> line -> magenta` at 160deg | the panel's border |
+| cut corner | 10px (window), 9px (tags, primary button), 18px (banner) | `clip-path` polygons |
 
-Damage numbers are two layers of the same text: a thick dark
-`-webkit-text-stroke` outline behind, a `background-clip: text` gradient fill
-with a thin light rim in front, tight negative letter-spacing so the glyphs
-kiss. Type: `"Arial Rounded MT Bold", "Varela Round", "Nunito", "Arial Black"`
-at 900 for numbers and the banner; `Tahoma, Verdana, "Segoe UI", Arial` at 11
-to 13px for the UI. Fonts are used only if installed locally.
+The window is clipped to two cut corners, so its 1px edge is its own gradient
+background showing through 1px of padding, `::after` draws the edge along the
+cuts and lays faint scanlines over it, and the glow is a `drop-shadow` on the
+parent. Multiples are two layers of the same text: the lit number in front
+(pale core, coloured `text-shadow` glow) and an offset ghost in the opposite
+colour behind. On the grid they sit on a dark plate with one cut corner and a
+lit bar down the left edge, so they read over any thumbnail; the banner sits
+on the same kind of slab. Motion is mostly hard steps (`steps()`), so marks
+lock on instead of bouncing. Type: `"DIN Condensed", "Avenir Next Condensed",
+"Roboto Condensed", "Arial Narrow", Impact` at 700 for numbers, headings, the
+primary button and the banner; `"SF Mono", ui-monospace, Menlo, Consolas` for
+readouts; `"Avenir Next", "Segoe UI", "Helvetica Neue", Arial` at 11 to 13px
+for the rest. Fonts are used only if installed locally.
 
 ### `src/content/main.js`
 Loads settings from `chrome.storage.local`, keeps a cache of every intercepted

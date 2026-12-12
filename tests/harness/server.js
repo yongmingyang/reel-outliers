@@ -513,7 +513,7 @@ async function handle(req, res) {
 
   if (p === '/') return send(res, 200, indexPage(), TYPES['.html']);
   if (HARNESS_FILES[p]) return serveFile(res, HARNESS_FILES[p], __dirname);
-  if (p.startsWith('/src/') || p.startsWith('/icons/')) return serveFile(res, p.slice(1));
+  if (p.startsWith('/src/') || p.startsWith('/icons/') || p.startsWith('/skins/')) return serveFile(res, p.slice(1));
   if (p === '/api/v1/web/decoy/') return send(res, 200, JSON.stringify({ status: 'ok', items: [] }), TYPES['.json']);
 
   let m = /^\/api\/debug\/([^/]+)\/?$/.exec(p);
